@@ -20,7 +20,7 @@
 #define TAILREMOTE_VERSION "2.0.0"
 #endif
 
-static const char *const k_service_name = "tailremote-host.service";
+static const char *const k_service_name = "peerseat-host.service";
 
 static void sleep_ms(int ms) {
     struct timespec ts = { ms / 1000, (long)(ms % 1000) * 1000000L };
@@ -48,7 +48,7 @@ int tr_cli_cmd_start(int argc, char **argv) {
     uint16_t port = tr_cli_host_port();
     for (int i = 0; i < argc; ++i) {
         if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
-            printf("Usage: tailremote start\n");
+            printf("Usage: peerseat start\n");
             return 0;
         }
         char msg[160];
@@ -64,7 +64,7 @@ int tr_cli_cmd_start(int argc, char **argv) {
     }
 
     if (!tr_proc_find_in_path("systemctl")) {
-        return tr_cli_fail("systemctl is not available. Start the host directly with `tailremote up`.");
+        return tr_cli_fail("systemctl is not available. Start the host directly with `peerseat up`.");
     }
 
     const char *sd_argv[] = { "systemctl", "--user", "start", k_service_name, NULL };
@@ -106,7 +106,7 @@ int tr_cli_cmd_start(int argc, char **argv) {
     }
 
     char msg[128];
-    snprintf(msg, sizeof(msg), "Timed out waiting for TailRemote host on 127.0.0.1:%u.", (unsigned)port);
+    snprintf(msg, sizeof(msg), "Timed out waiting for PeerSeat host on 127.0.0.1:%u.", (unsigned)port);
     return tr_cli_fail(msg);
 }
 
@@ -148,8 +148,8 @@ static bool pid_matches_tailremote_exe(int pid_num, const struct stat *self_exe_
 
     const char *slash = strrchr(link_buf, '/');
     const char *base = slash ? slash + 1 : link_buf;
-    return strcmp(base, "tailremote") == 0 ||
-           strcmp(base, "tailremote (deleted)") == 0;
+    return strcmp(base, "peerseat") == 0 ||
+           strcmp(base, "peerseat (deleted)") == 0;
 }
 
 static bool proc_has_wayland_display(int pid_num) {
@@ -287,7 +287,7 @@ int tr_cli_cmd_stop(int argc, char **argv) {
     uint16_t port = tr_cli_host_port();
     for (int i = 0; i < argc; ++i) {
         if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
-            printf("Usage: tailremote stop [--port <N>]\n");
+            printf("Usage: peerseat stop [--port <N>]\n");
             return 0;
         }
         if (strcmp(argv[i], "--port") == 0) {
@@ -328,31 +328,15 @@ int tr_cli_cmd_stop(int argc, char **argv) {
         stopped = true;
     }
 
-    printf("%s\n", stopped ? "Stopped TailRemote." : "TailRemote is not running.");
+    printf("%s\n", stopped ? "Stopped PeerSeat." : "PeerSeat is not running.");
     return 0;
-}
-
-static int run_shell_command_sync(const char *cmd) {
-    pid_t pid = fork();
-    if (pid < 0) return -1;
-    if (pid == 0) {
-        execl("/bin/sh", "sh", "-c", cmd, (char *)NULL);
-        _exit(127);
-    }
-    int status = 0;
-    while (waitpid(pid, &status, 0) < 0) {
-        if (errno == EINTR) continue;
-        return -1;
-    }
-    if (WIFEXITED(status)) return WEXITSTATUS(status);
-    return 1;
 }
 
 int tr_cli_cmd_update(int argc, char **argv) {
     bool check_only = false;
     for (int i = 0; i < argc; ++i) {
         if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
-            printf("Usage: tailremote update [--check]\n");
+            printf("Usage: peerseat update [--check]\n");
             return 0;
         }
         if (strcmp(argv[i], "--check") == 0) {
@@ -374,43 +358,15 @@ int tr_cli_cmd_update(int argc, char **argv) {
         return 0;
     }
 
-    char cmd[1024];
-    bool has_cmd = tr_update_format_command(info.latest, info.pkg_url, info.sha256, cmd, sizeof(cmd));
-
+    /* Updates are only announced; the user downloads and installs them. */
     if (check_only) {
         printf("Current:  %s\n", info.current[0] ? info.current : TAILREMOTE_VERSION);
         printf("Latest:   %s\n", info.latest);
-        if (info.release_url[0]) {
-            printf("Release:  %s\n", info.release_url);
-        }
-        if (has_cmd) {
-            printf("Command:  %s\n", cmd);
-        } else {
-            printf("Note:     Automatic updates are not available on this distribution. Download the latest release from GitHub.\n");
-        }
+        printf("Release:  %s\n", info.release_url);
         return 0;
     }
 
-    if (!has_cmd) {
-        char msg[512];
-        snprintf(msg, sizeof(msg),
-                 "Automatic updates are not available on this distribution. Download v%s from %s",
-                 info.latest,
-                 info.release_url[0] ? info.release_url
-                                     : "https://github.com/LewisOrton/tailremote/releases");
-        return tr_cli_fail(msg);
-    }
-
-    printf("Updating %s -> %s...\n",
-           info.current[0] ? info.current : TAILREMOTE_VERSION,
-           info.latest);
-    fflush(stdout);
-
-    int rc = run_shell_command_sync(cmd);
-    if (rc != 0) {
-        fprintf(stderr, "Error: Update command failed (exit %d).\n", rc);
-        fprintf(stderr, "Command: %s\n", cmd);
-        return 1;
-    }
+    printf("Update available: %s -> %s\nDownload: %s\n",
+           info.current[0] ? info.current : TAILREMOTE_VERSION, info.latest, info.release_url);
     return 0;
 }

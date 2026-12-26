@@ -32,9 +32,9 @@ extension AppLanguage {
         "alert.checkTailscale": "Check that both devices are connected to Tailscale.",
         "alert.launchAtLoginFailed": "Could not update Launch at Login",
         "alert.remoteUnlockFailed": "Could not update Remote Unlock",
-        "alert.launchAtLoginSummary": "macOS could not update the login item for TailRemote.",
+        "alert.launchAtLoginSummary": "macOS could not update the login item for PeerSeat.",
         "alert.remoteUnlockSummary": "macOS could not update the Remote Unlock background service.",
-        "alert.loginItemRequiresApproval": "Enable TailRemote under Allow in the Background (or Background App Activity) in System Settings → General → Login Items & Extensions, then try again.",
+        "alert.loginItemRequiresApproval": "Enable PeerSeat under Allow in the Background (or Background App Activity) in System Settings → General → Login Items & Extensions, then try again.",
         "ai.directFailed": "Direct network couldn’t start on this port.",
         "ai.tailscaleFailed": "Tailscale connection hit an unexpected issue.",
         "tailscale.tunRequired": "Tailscale requires TUN mode (userspace unsupported).",
@@ -119,8 +119,8 @@ extension AppLanguage {
 
     private static let rawTables: [(String, String)] = [
         ("en", """
-        TailRemote · Local
-        TailRemote · {count} connected
+        PeerSeat · Local
+        PeerSeat · {count} connected
         Looking for desktops…
         No other desktops online
         {name} · Controlling this Mac
@@ -129,7 +129,7 @@ extension AppLanguage {
         Connect to Tailscale
         Check for Updates…
         Update Available (v{version})…
-        Quit TailRemote
+        Quit PeerSeat
         Quit
         {count} connected
         Ready
@@ -163,7 +163,7 @@ extension AppLanguage {
         My Devices
         Looking for your other devices…
         No other devices yet
-        Open TailRemote on another computer to connect in one click, or scan the QR code above from your phone.
+        Open PeerSeat on another computer to connect in one click, or scan the QR code above from your phone.
         Controlling this Mac
         Online
         Offline
@@ -177,10 +177,10 @@ extension AppLanguage {
         Verifying update…
         Installing & restarting…
         You’re up to date
-        TailRemote {version} is currently the newest version available.
+        PeerSeat {version} is currently the newest version available.
         OK
         Update Available (v{version})
-        Update Now
+        Download
         Later
         Copy for AI
         Copied · Paste to AI
@@ -194,8 +194,8 @@ extension AppLanguage {
         {n}d ago
         """),
         ("zh-Hans", """
-        TailRemote · 仅本地
-        TailRemote · {count} 个连接
+        PeerSeat · 仅本地
+        PeerSeat · {count} 个连接
         正在查找设备…
         暂无其他在线设备
         {name} · 正在控制此 Mac
@@ -204,7 +204,7 @@ extension AppLanguage {
         连接 Tailscale
         检查更新…
         发现新版本 (v{version})…
-        退出 TailRemote
+        退出 PeerSeat
         退出
         {count} 个连接
         就绪
@@ -238,7 +238,7 @@ extension AppLanguage {
         我的设备
         正在查找其他设备…
         暂无其他设备
-        在另一台电脑打开 TailRemote 即可一键连接，或用手机扫描上方二维码。
+        在另一台电脑打开 PeerSeat 即可一键连接，或用手机扫描上方二维码。
         正在控制此 Mac
         在线
         离线
@@ -252,10 +252,10 @@ extension AppLanguage {
         正在校验安装包…
         正在安装并重启…
         已是最新版本
-        TailRemote {version} 已是当前最新版本。
+        PeerSeat {version} 已是当前最新版本。
         好
         发现新版本 (v{version})
-        立即更新
+        下载
         稍后
         复制给 AI 排错
         已复制 · 粘贴给 AI
@@ -269,8 +269,8 @@ extension AppLanguage {
         {n} 天前
         """),
         ("zh-Hant", """
-        TailRemote · 僅本機
-        TailRemote · {count} 個已連線
+        PeerSeat · 僅本機
+        PeerSeat · {count} 個已連線
         正在搜尋裝置…
         暫無其他線上裝置
         {name} · 正在控制此 Mac
@@ -279,7 +279,7 @@ extension AppLanguage {
         連線至 Tailscale
         檢查更新…
         有新版本可用 (v{version})…
-        結束 TailRemote
+        結束 PeerSeat
         結束
         {count} 個已連線
         就緒
@@ -313,7 +313,7 @@ extension AppLanguage {
         我的裝置
         正在搜尋其他裝置…
         尚無其他裝置
-        在另一台電腦開啟 TailRemote 即可一鍵連線，或用手機掃描上方 QR 碼。
+        在另一台電腦開啟 PeerSeat 即可一鍵連線，或用手機掃描上方 QR 碼。
         正在控制此 Mac
         線上
         離線
@@ -327,10 +327,10 @@ extension AppLanguage {
         正在驗證更新…
         正在安裝並重新啟動…
         已是最新版本
-        TailRemote {version} 已是目前最新版本。
+        PeerSeat {version} 已是目前最新版本。
         好
         有新版本可用 (v{version})
-        立即更新
+        下載
         稍後
         複製給 AI 診斷
         已複製 · 貼給 AI
@@ -344,8 +344,8 @@ extension AppLanguage {
         {n} 天前
         """),
         ("ja", """
-        TailRemote · ローカル
-        TailRemote · {count} 件接続中
+        PeerSeat · ローカル
+        PeerSeat · {count} 件接続中
         デバイスを検索中…
         他にオンラインのデスクトップはありません
         {name} · この Mac を操作中
@@ -354,7 +354,7 @@ extension AppLanguage {
         Tailscale に接続
         アップデートを確認…
         アップデートあり (v{version})…
-        TailRemote を終了
+        PeerSeat を終了
         終了
         {count} 件接続中
         準備完了
@@ -388,7 +388,7 @@ extension AppLanguage {
         マイデバイス
         他のデバイスを検索中…
         他のデバイスはありません
-        別のコンピューターで TailRemote を開いてワンクリックで接続するか、スマホで上の QR コードを読み取ってください。
+        別のコンピューターで PeerSeat を開いてワンクリックで接続するか、スマホで上の QR コードを読み取ってください。
         この Mac を操作中
         オンライン
         オフライン
@@ -402,10 +402,10 @@ extension AppLanguage {
         アップデートを検証中…
         インストールして再起動中…
         最新バージョンです
-        TailRemote {version} は現在最新です。
+        PeerSeat {version} は現在最新です。
         OK
         アップデートあり (v{version})
-        今すぐアップデート
+        ダウンロード
         後で
         AI 診断用にコピー
         コピー済み · AI に貼り付け
@@ -419,8 +419,8 @@ extension AppLanguage {
         {n}日前
         """),
         ("ko", """
-        TailRemote · 로컬
-        TailRemote · {count}개 연결됨
+        PeerSeat · 로컬
+        PeerSeat · {count}개 연결됨
         기기 검색 중…
         온라인 상태인 다른 데스크톱 없음
         {name} · 이 Mac 제어 중
@@ -429,7 +429,7 @@ extension AppLanguage {
         Tailscale 연결
         업데이트 확인…
         업데이트 가능 (v{version})…
-        TailRemote 종료
+        PeerSeat 종료
         종료
         {count}개 연결됨
         준비됨
@@ -463,7 +463,7 @@ extension AppLanguage {
         내 기기
         다른 기기 검색 중…
         다른 기기가 아직 없습니다
-        다른 컴퓨터에서 TailRemote를 열어 원클릭으로 연결하거나 위 QR 코드를 스캔하세요.
+        다른 컴퓨터에서 PeerSeat를 열어 원클릭으로 연결하거나 위 QR 코드를 스캔하세요.
         이 Mac 제어 중
         온라인
         오프라인
@@ -477,10 +477,10 @@ extension AppLanguage {
         업데이트 검증 중…
         설치 및 재시작 중…
         최신 버전입니다
-        현재 최신 버전(TailRemote {version})을 사용 중입니다.
+        현재 최신 버전(PeerSeat {version})을 사용 중입니다.
         확인
         업데이트 가능 (v{version})
-        지금 업데이트
+        다운로드
         나중에
         AI용으로 복사
         복사됨 · AI에 붙여넣기
@@ -494,8 +494,8 @@ extension AppLanguage {
         {n}일 전
         """),
         ("de", """
-        TailRemote · Lokal
-        TailRemote · {count} verbunden
+        PeerSeat · Lokal
+        PeerSeat · {count} verbunden
         Suche nach Desktops…
         Keine weiteren Desktops online
         {name} · Steuert diesen Mac
@@ -504,7 +504,7 @@ extension AppLanguage {
         Mit Tailscale verbinden
         Nach Updates suchen…
         Update verfügbar (v{version})…
-        TailRemote beenden
+        PeerSeat beenden
         Beenden
         {count} verbunden
         Bereit
@@ -538,7 +538,7 @@ extension AppLanguage {
         Meine Geräte
         Suche nach anderen Geräten…
         Noch keine anderen Geräte
-        Öffne TailRemote auf einem anderen Computer oder scanne oben den QR-Code.
+        Öffne PeerSeat auf einem anderen Computer oder scanne oben den QR-Code.
         Steuert diesen Mac
         Online
         Offline
@@ -552,10 +552,10 @@ extension AppLanguage {
         Update wird überprüft…
         Wird installiert & neu gestartet…
         Auf dem neuesten Stand
-        TailRemote {version} ist die neueste Version.
+        PeerSeat {version} ist die neueste Version.
         OK
         Update verfügbar (v{version})
-        Jetzt aktualisieren
+        Herunterladen
         Später
         Für KI kopieren
         Kopiert · In KI einfügen
@@ -569,8 +569,8 @@ extension AppLanguage {
         vor {n} T.
         """),
         ("fr", """
-        TailRemote · Local
-        TailRemote · {count} connecté(s)
+        PeerSeat · Local
+        PeerSeat · {count} connecté(s)
         Recherche d’appareils…
         Aucun autre bureau en ligne
         {name} · Contrôle ce Mac
@@ -579,7 +579,7 @@ extension AppLanguage {
         Se connecter à Tailscale
         Rechercher des mises à jour…
         Mise à jour disponible (v{version})…
-        Quitter TailRemote
+        Quitter PeerSeat
         Quitter
         {count} connecté(s)
         Prêt
@@ -613,7 +613,7 @@ extension AppLanguage {
         Mes appareils
         Recherche d’autres appareils…
         Aucun autre appareil
-        Ouvrez TailRemote sur un autre ordinateur ou scannez le QR code ci-dessus.
+        Ouvrez PeerSeat sur un autre ordinateur ou scannez le QR code ci-dessus.
         Contrôle ce Mac
         En ligne
         Hors ligne
@@ -627,10 +627,10 @@ extension AppLanguage {
         Vérification…
         Installation et redémarrage…
         À jour
-        TailRemote {version} est la dernière version disponible.
+        PeerSeat {version} est la dernière version disponible.
         OK
         Mise à jour disponible (v{version})
-        Mettre à jour
+        Télécharger
         Plus tard
         Copier pour l’IA
         Copié · Coller dans l’IA
@@ -644,8 +644,8 @@ extension AppLanguage {
         il y a {n} j
         """),
         ("es", """
-        TailRemote · Local
-        TailRemote · {count} conectado(s)
+        PeerSeat · Local
+        PeerSeat · {count} conectado(s)
         Buscando equipos…
         No hay otros escritorios en línea
         {name} · Controlando este Mac
@@ -654,7 +654,7 @@ extension AppLanguage {
         Conectar a Tailscale
         Buscar actualizaciones…
         Actualización disponible (v{version})…
-        Salir de TailRemote
+        Salir de PeerSeat
         Salir
         {count} conectado(s)
         Listo
@@ -688,7 +688,7 @@ extension AppLanguage {
         Mis dispositivos
         Buscando otros dispositivos…
         Aún no hay otros dispositivos
-        Abre TailRemote en otro equipo o escanea el código QR de arriba con tu teléfono.
+        Abre PeerSeat en otro equipo o escanea el código QR de arriba con tu teléfono.
         Controlando este Mac
         En línea
         Sin conexión
@@ -702,10 +702,10 @@ extension AppLanguage {
         Verificando actualización…
         Instalando y reiniciando…
         Estás al día
-        TailRemote {version} es la versión más reciente.
+        PeerSeat {version} es la versión más reciente.
         Aceptar
         Actualización disponible (v{version})
-        Actualizar ahora
+        Descargar
         Más tarde
         Copiar para IA
         Copiado · Pegar en IA
@@ -719,8 +719,8 @@ extension AppLanguage {
         hace {n} d
         """),
         ("pt", """
-        TailRemote · Local
-        TailRemote · {count} conectado(s)
+        PeerSeat · Local
+        PeerSeat · {count} conectado(s)
         Procurando computadores…
         Nenhum outro desktop online
         {name} · Controlando este Mac
@@ -729,7 +729,7 @@ extension AppLanguage {
         Conectar ao Tailscale
         Verificar atualizações…
         Atualização disponível (v{version})…
-        Encerrar TailRemote
+        Encerrar PeerSeat
         Sair
         {count} conectado(s)
         Pronto
@@ -763,7 +763,7 @@ extension AppLanguage {
         Meus dispositivos
         Procurando outros dispositivos…
         Ainda não há outros dispositivos
-        Abra o TailRemote em outro computador para conectar com um clique, ou escaneie o código QR acima.
+        Abra o PeerSeat em outro computador para conectar com um clique, ou escaneie o código QR acima.
         Controlando este Mac
         Online
         Offline
@@ -777,10 +777,10 @@ extension AppLanguage {
         Verificando atualização…
         Instalando e reiniciando…
         Tudo atualizado
-        TailRemote {version} já é a versão mais recente.
+        PeerSeat {version} já é a versão mais recente.
         OK
         Atualização disponível (v{version})
-        Atualizar agora
+        Baixar
         Mais tarde
         Copiar para IA
         Copiado · Cole na IA

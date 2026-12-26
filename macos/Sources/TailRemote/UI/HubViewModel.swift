@@ -480,7 +480,7 @@ final class HubViewModel {
                     self.directError = self.host.directError
                 }
             case .failure(let error):
-                NSLog("TailRemote Direct Network: %@", error.localizedDescription)
+                NSLog("PeerSeat Direct Network: %@", error.localizedDescription)
                 self.directError = error.localizedDescription
             }
             self.drainDirectEnabled()
@@ -490,7 +490,7 @@ final class HubViewModel {
     func rotateDirectToken() {
         host.updateDirect(rotateToken: true) { [weak self] result in
             if case .failure(let error) = result {
-                NSLog("TailRemote Direct Network: %@", error.localizedDescription)
+                NSLog("PeerSeat Direct Network: %@", error.localizedDescription)
             }
             self?.refreshLocal()
         }
@@ -568,7 +568,7 @@ final class HubViewModel {
         case remoteUnlock
 
         var logLabel: String {
-            self == .launchAtLogin ? "TailRemote login item" : "TailRemote daemon"
+            self == .launchAtLogin ? "PeerSeat login item" : "PeerSeat daemon"
         }
         var alertTag: String {
             self == .launchAtLogin ? "launch-at-login-error" : "remote-unlock-error"
@@ -746,7 +746,7 @@ final class HubViewModel {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 4.0, execute: work)
                 case .failure(let error):
                     let raw = error.localizedDescription
-                    let key = (raw.contains("no online TailRemote peer") || raw.contains("Not on "))
+                    let key = (raw.contains("no online PeerSeat peer") || raw.contains("Not on "))
                         ? "devices.wakeNoRelay"
                         : "devices.wakeFailed"
                     let msg = AppLanguage.shared.t(key)

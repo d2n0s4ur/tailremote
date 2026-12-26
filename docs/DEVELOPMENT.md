@@ -1,6 +1,6 @@
 # Development, Packaging & Testing
 
-This document covers building TailRemote from source, signing/notarizing macOS releases, and running end-to-end tests.
+This document covers building PeerSeat from source, signing macOS builds, and running end-to-end tests.
 
 ---
 
@@ -11,12 +11,22 @@ Requires Xcode Command Line Tools (Swift 5.10+) on Apple Silicon (macOS 13.0+):
 
 ```sh
 ./macos/install.sh
-open ~/Applications/TailRemote.app
+open ~/Applications/PeerSeat.app
 ```
 
-This builds `TailRemote.app`, installs it to `~/Applications/TailRemote.app`, and symlinks the CLI to `/opt/homebrew/bin/tailremote`.
+This builds `PeerSeat.app`, installs it to `~/Applications/PeerSeat.app`, and symlinks the CLI to `/opt/homebrew/bin/peerseat`.
 
-Settings are persisted in `~/Library/Application Support/TailRemote/settings.json`.
+#### Signing without an Apple Developer ID
+
+macOS ties Screen Recording and Accessibility permissions to the certificate that signed the app. With no certificate, `build.sh` signs ad hoc and macOS asks for the permissions again after every rebuild. Run this once to create a free self-signed certificate that all later builds use:
+
+```sh
+./macos/create-signing-cert.sh
+```
+
+It also writes a backup to `~/PeerSeat-signing.p12`. Keep that file and its password private and safe. If you lose them, new builds count as a different app and the permissions must be granted again.
+
+Settings are persisted in `~/Library/Application Support/PeerSeat/settings.json`.
 
 ### Windows
 Requires CMake 3.24+ and Visual Studio 2022 Build Tools. See [windows/README.md](../windows/README.md) for full Windows setup and build instructions:
@@ -46,19 +56,27 @@ TAILREMOTE_WEBRTC_LOCAL_PATH=/path/to/WebRTC.xcframework swift test --package-pa
 
 ---
 
-## Packaging & Notarization (macOS Release)
+## Releases
 
-To build a signed `.dmg` and `.zip` for distribution (requires a `Developer ID Application` certificate):
+The **Release** workflow (`.github/workflows/release.yml`, started by hand) builds every platform and creates a draft GitHub release. It needs two repository secrets, both printed by `create-signing-cert.sh`: `MACOS_CERT_P12` and `MACOS_CERT_PASSWORD`. Installed apps announce the new version once the draft is published.
+
+To build the macOS packages locally with the self-signed certificate:
+
+```sh
+SELF_SIGNED=1 ./macos/release.sh
+```
+
+With a paid Apple Developer account you can notarize instead, which removes the first-run warning (requires a `Developer ID Application` certificate):
 
 ```sh
 # One-time setup for Apple notarization credentials
-xcrun notarytool store-credentials tailremote \
+xcrun notarytool store-credentials peerseat \
   --apple-id <your-apple-id> \
   --team-id <YOUR_TEAM_ID> \
   --password <app-specific-password>
 
 # Build, sign with hardened runtime, notarize, and staple
-NOTARY_PROFILE=tailremote ./macos/release.sh
+NOTARY_PROFILE=peerseat ./macos/release.sh
 ```
 
 Output artifacts are written to `macos/dist/`.

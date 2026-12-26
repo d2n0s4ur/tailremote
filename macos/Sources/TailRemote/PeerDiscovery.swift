@@ -370,7 +370,7 @@ enum PeerDiscovery {
         return sortedPeers(live + offline)
     }
 
-    private static let snapshotQueue = DispatchQueue(label: "TailRemote.peer-snapshot")
+    private static let snapshotQueue = DispatchQueue(label: "PeerSeat.peer-snapshot")
     private static var snapshots: [URL: Snapshot] = [:]
 
     static func discover(

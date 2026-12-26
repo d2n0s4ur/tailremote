@@ -80,7 +80,7 @@ inline bool serviceInstalled() {
     SC_HANDLE scm = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
     if (!scm)
         return false;
-    SC_HANDLE svc = OpenServiceW(scm, L"TailRemote", SERVICE_QUERY_STATUS);
+    SC_HANDLE svc = OpenServiceW(scm, L"PeerSeat", SERVICE_QUERY_STATUS);
     bool ok = false;
     if (svc) {
         SERVICE_STATUS_PROCESS ssp{};
@@ -205,24 +205,6 @@ inline std::optional<tv::JsonDoc> requestHostUpdateCheck(bool manual, bool &host
     hostReachable = true;
     return doc;
 }
-inline std::optional<tv::JsonDoc> startHostUpdateInstall(bool relaunchPanel, DWORD panelPid, bool &hostReachable) {
-    hostReachable = false;
-    auto conn = tv::http::connectDirect(L"127.0.0.1", apiPort(), 2000, 2000, 5000, 20000);
-    if (!conn) return std::nullopt;
-    auto body = tv::MutJsonDoc::object();
-    body.root()
-        .set("manual", true)
-        .set("relaunchPanel", relaunchPanel)
-        .set("panelPid", static_cast<uint64_t>(panelPid));
-    std::string err;
-    auto doc = request(conn, L"/api/update/install", body.dump(), &err);
-    if (!doc) {
-        if (err != "host unavailable") hostReachable = true;
-        return std::nullopt;
-    }
-    hostReachable = true;
-    return doc;
-}
 inline std::optional<std::vector<Peer>> discover(bool refresh = false) {
     const wchar_t *path = refresh ? L"/api/peers?refresh=1" : L"/api/peers";
     const std::wstring headers = originHeader();
@@ -281,7 +263,7 @@ inline WakeCallResult wakePeer(const std::string &peerKey) {
     opts.maxBytes = 32768;
     auto resp = tv::http::requestDirect(L"127.0.0.1", apiPort(), opts, 2000, 2000, 3000, 12000);
     if (!resp.transportOk) {
-        res.error = "TailRemote host did not respond.";
+        res.error = "PeerSeat host did not respond.";
         return res;
     }
     auto doc = tv::JsonDoc::parse(resp.body);

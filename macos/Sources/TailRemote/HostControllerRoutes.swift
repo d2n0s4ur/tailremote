@@ -39,7 +39,7 @@ extension HostController {
             return ["viewing": false]
         case ("POST", "/api/update/install"):
             guard AppUpdater.shared.installAvailableForRemote() else {
-                throw PlatformError("No update available.", status: 409)
+                throw PlatformError("In-app updates are turned off. Download the new version from the releases page.", status: 403)
             }
             return ["update": AppUpdater.shared.remoteStatusPayload()]
         case ("DELETE", let p) where p.hasPrefix("/api/sessions/"):
@@ -205,7 +205,7 @@ extension HostController {
             }
         }
         guard !isSameDeviceRequest(req) else {
-            throw PlatformError("This is your own Mac. Choose another desktop from the TailRemote menu.", status: 409)
+            throw PlatformError("This is your own Mac. Choose another desktop from the PeerSeat menu.", status: 409)
         }
         do {
             let parsed = try parseOffer(req)

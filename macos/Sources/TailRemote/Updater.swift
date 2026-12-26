@@ -6,8 +6,9 @@ final class AppUpdater {
     static let shared = AppUpdater()
     static let didChangeNotification = Notification.Name("TailRemoteAppUpdaterDidChange")
 
-    nonisolated static let manifestURL = URL(string: "https://updates.tailremote.com/latest.json")!
-    private static let appBundleRequiredMessage = "Automatic updates are only available when running from TailRemote.app."
+    nonisolated static let manifestURL = URL(string: "https://github.com/d2n0s4ur/tailremote/releases/latest/download/latest.json")!
+    nonisolated static let releasesURL = URL(string: "https://github.com/d2n0s4ur/tailremote/releases/latest")!
+    private static let appBundleRequiredMessage = "Automatic updates are only available when running from PeerSeat.app."
 
     enum State: Equatable {
         case idle
@@ -35,13 +36,20 @@ final class AppUpdater {
     let makeSessionConfiguration: () -> URLSessionConfiguration
     private let executableURLProvider: @Sendable () -> URL?
     private let cachedInitialVersion: String?
+    /// Off in the shipped app: updates are only announced and the user installs them from `releasesURL`.
+    private let installsInApp: Bool
+    private let openReleasePage: @MainActor (URL) -> Void
 
     init(
         manifestURL: URL = AppUpdater.manifestURL,
         now: @escaping () -> Date = Date.init,
         makeSessionConfiguration: @escaping () -> URLSessionConfiguration = { .ephemeral },
-        executableURLProvider: @escaping @Sendable () -> URL? = { InstalledAppBundle.currentProcessExecutableURL() }
+        executableURLProvider: @escaping @Sendable () -> URL? = { InstalledAppBundle.currentProcessExecutableURL() },
+        installsInApp: Bool = false,
+        openReleasePage: @escaping @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) }
     ) {
+        self.installsInApp = installsInApp
+        self.openReleasePage = openReleasePage
         self.manifestEndpoint = manifestURL
         self.now = now
         self.makeSessionConfiguration = makeSessionConfiguration
@@ -72,6 +80,7 @@ final class AppUpdater {
 
     @discardableResult
     func installAvailableForRemote() -> Bool {
+        guard installsInApp else { return false }
         switch state {
         case .downloading, .verifying, .installing: return true
         case .available: prepareAvailableUpdate(install: true)
@@ -233,7 +242,7 @@ final class AppUpdater {
                         )
                     }
                 } else {
-                    NSLog("TailRemote update check: %@", error.localizedDescription)
+                    NSLog("PeerSeat update check: %@", error.localizedDescription)
                 }
                 completion?(error.localizedDescription)
             }
@@ -311,6 +320,10 @@ final class AppUpdater {
     }
 
     func install(release: UpdateRelease) {
+        guard installsInApp else {
+            openReleasePage(Self.releasesURL)
+            return
+        }
         let opID = cancelActiveOperation()
         lastAvailableRelease = release
         let target: InstalledAppBundle
@@ -324,7 +337,7 @@ final class AppUpdater {
             try Self.checkInstallWritable(for: target)
         } catch {
             state = .error(error.localizedDescription)
-            NSLog("TailRemote update install rejected: %@", error.localizedDescription)
+            NSLog("PeerSeat update install rejected: %@", error.localizedDescription)
             return
         }
         state = .downloading(version: release.version, progress: 0)
@@ -354,7 +367,7 @@ final class AppUpdater {
                         self.state = .available(release)
                     } else {
                         self.state = .error(error.localizedDescription)
-                        NSLog("TailRemote update install failed: %@", error.localizedDescription)
+                        NSLog("PeerSeat update install failed: %@", error.localizedDescription)
                     }
                 case .success(let zipURL):
                     keepZip = true
@@ -375,13 +388,13 @@ final class AppUpdater {
                             switch stagedResult {
                             case .failure(let error):
                                 self.state = .error(error.localizedDescription)
-                                NSLog("TailRemote update install failed: %@", error.localizedDescription)
+                                NSLog("PeerSeat update install failed: %@", error.localizedDescription)
                             case .success(let staged):
                                 do {
                                     let liveTarget = try self.requireInstalledApp()
                                     guard liveTarget.bundleURL == target.bundleURL else {
                                         throw NSError(domain: "TailRemoteUpdater", code: 12, userInfo: [
-                                            NSLocalizedDescriptionKey: "Installed TailRemote.app location changed during update verification."
+                                            NSLocalizedDescriptionKey: "Installed PeerSeat.app location changed during update verification."
                                         ])
                                     }
                                     try Self.checkInstallWritable(for: liveTarget)
@@ -397,7 +410,7 @@ final class AppUpdater {
                                     }
                                 } catch {
                                     self.state = .error(error.localizedDescription)
-                                    NSLog("TailRemote update install failed: %@", error.localizedDescription)
+                                    NSLog("PeerSeat update install failed: %@", error.localizedDescription)
                                 }
                             }
                         }

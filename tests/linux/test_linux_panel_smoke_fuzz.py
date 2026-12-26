@@ -581,7 +581,7 @@ def verify_body_scroll_images(directory: Path) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Linux Wayland Hub UI L1+L2 Smoke & Seeded Fuzzer.")
-    parser.add_argument("--bin", default="/tmp/tailremote-build/tailremote", help="Path to tailremote binary")
+    parser.add_argument("--bin", default="/tmp/peerseat-build/peerseat", help="Path to peerseat binary")
     parser.add_argument("--l1-cycles", type=int, default=DEFAULT_L1_CYCLES, help="L1 open/close cycle count")
     parser.add_argument("--l2-steps", type=int, default=DEFAULT_L2_STEPS, help="L2 seeded fuzz action count")
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED, help="Deterministic 64-bit PRNG seed")
@@ -591,7 +591,7 @@ def main() -> int:
 
     binary = Path(ns.bin).resolve()
     if not binary.is_file():
-        sys.stderr.write(f"FAIL: tailremote binary not found at {binary}\n")
+        sys.stderr.write(f"FAIL: peerseat binary not found at {binary}\n")
         return 1
     if not os.environ.get("WAYLAND_DISPLAY"):
         sys.stderr.write("FAIL: WAYLAND_DISPLAY is not set\n")
@@ -605,7 +605,7 @@ def main() -> int:
 
     state = MockHostState()
     server, mock_port = start_mock_host(state)
-    tmp_dir = Path(tempfile.mkdtemp(prefix="tailremote-linux-panel-test-"))
+    tmp_dir = Path(tempfile.mkdtemp(prefix="peerseat-linux-panel-test-"))
     env = build_isolated_env(tmp_dir)
     capture_dir = Path(env.get("TAILREMOTE_PANEL_SCROLL_CAPTURE", str(tmp_dir / "scroll")))
     capture_dir.mkdir(parents=True, exist_ok=True)

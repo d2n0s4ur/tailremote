@@ -186,8 +186,8 @@ static void action_ai_fix(tr_wl_panel_t *p) {
                                                       : "not connected";
     char prompt[1024];
     snprintf(prompt, sizeof(prompt),
-             "Help me troubleshoot TailRemote on %s (host: %s). "
-             "Status: Tailscale=%s; tailremote host=%s%s%s. "
+             "Help me troubleshoot PeerSeat on %s (host: %s). "
+             "Status: Tailscale=%s; peerseat host=%s%s%s. "
              "Please help get Tailscale (tailscale up / serve), hardware video encoding "
              "(NVENC / VA-API), and Wayland screen capture working cleanly.",
              platform_label,
@@ -266,7 +266,7 @@ void tr_panel_relayout(tr_wl_panel_t *p) {
 
 static void action_toggle_direct(tr_wl_panel_t *p) {
     if (!p->state.host_running || p->state.host_port == 0) {
-        tr_panel_show_toast(p, "Start TailRemote host to enable Direct Network", 2200);
+        tr_panel_show_toast(p, "Start PeerSeat host to enable Direct Network", 2200);
         return;
     }
     p->state.port_editing = false;
@@ -319,7 +319,7 @@ void tr_panel_action_commit_port_edit(tr_wl_panel_t *p) {
         return;
     }
     if (!p->state.host_running || p->state.host_port == 0) {
-        tr_panel_show_toast(p, "TailRemote host is not running", 2000);
+        tr_panel_show_toast(p, "PeerSeat host is not running", 2000);
         return;
     }
     char payload[48];
@@ -346,7 +346,7 @@ static void action_cycle_direct_addr(tr_wl_panel_t *p) {
 
 static void action_rotate_direct_token(tr_wl_panel_t *p) {
     if (!p->state.host_running || p->state.host_port == 0) {
-        tr_panel_show_toast(p, "TailRemote host is not running", 2000);
+        tr_panel_show_toast(p, "PeerSeat host is not running", 2000);
         return;
     }
     char err[128] = {0};
@@ -477,17 +477,9 @@ static void *update_launch_worker(void *arg) {
     if (!job->show_sheet) {
         if (!job->info.available) {
             snprintf(toast, sizeof(toast), "No update available");
-        } else if (tr_update_launch_terminal(job->info.latest, job->info.pkg_url, job->info.sha256)) {
-            snprintf(toast, sizeof(toast), "Opening terminal to update...");
         } else {
-            char cmd[1024];
-            if (!tr_update_format_command(job->info.latest, job->info.pkg_url, job->info.sha256, cmd, sizeof(cmd))) {
-                snprintf(toast, sizeof(toast), "No update command available");
-            } else if (tr_omarchy_copy_text(cmd)) {
-                snprintf(toast, sizeof(toast), "Copied update command");
-            } else {
-                snprintf(toast, sizeof(toast), "Install wl-clipboard to copy");
-            }
+            tr_panel_open_default_browser(TR_UPDATE_RELEASES_URL);
+            snprintf(toast, sizeof(toast), "Opening the download page...");
         }
     }
 
@@ -663,7 +655,7 @@ void tr_panel_handle_click(tr_wl_panel_t *p, tr_hit_t hit) {
         break;
     case TR_HIT_FOOTER_VERSION: {
         char msg[96];
-        snprintf(msg, sizeof(msg), "TailRemote v%s — Up to date",
+        snprintf(msg, sizeof(msg), "PeerSeat v%s — Up to date",
                  p->state.version[0] ? p->state.version : TAILREMOTE_VERSION);
         tr_panel_show_toast(p, msg, 1800);
         break;

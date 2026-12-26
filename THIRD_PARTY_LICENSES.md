@@ -1,8 +1,8 @@
 # Third-Party Licenses
 
-TailRemote is licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)** (see [LICENSE](LICENSE)).
+PeerSeat, a fork of [TailRemote](https://github.com/LewisOrton/tailremote) (© 2025-2026 Lewis Orton), is licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)** (see [LICENSE](LICENSE)).
 
-TailRemote links against the following third-party open-source library:
+PeerSeat links against the following third-party open-source library:
 
 | Component | Platform | License | Source |
 |---|---|---|---|

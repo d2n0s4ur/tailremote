@@ -10,7 +10,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 RELEASE_SH = REPO_ROOT / "macos" / "release.sh"
 RELEASE_YML = REPO_ROOT / ".github" / "workflows" / "release.yml"
 TEAM_ID = "ABCDE12345"
-DEV_ID = f"Developer ID Application: TailRemote Test ({TEAM_ID})"
+DEV_ID = f"Developer ID Application: PeerSeat Test ({TEAM_ID})"
 
 
 def _write_exe(path: Path, content: str) -> None:
@@ -46,7 +46,7 @@ def _extract_step_run(yml: str, step_name: str) -> str:
 
 class MacOSReleaseContractTest(unittest.TestCase):
     def _run_release(self, env_overrides: dict[str, str | None], stub_env: dict[str, str] | None = None):
-        with tempfile.TemporaryDirectory(prefix="tailremote-release-test-") as tmp:
+        with tempfile.TemporaryDirectory(prefix="peerseat-release-test-") as tmp:
             root = Path(tmp)
             macos_dir = root / "macos"
             pkg_dir = macos_dir / "Packaging"
@@ -76,9 +76,9 @@ class MacOSReleaseContractTest(unittest.TestCase):
                 #!/bin/bash
                 set -euo pipefail
                 echo "build.sh SIGN_IDENTITY=${{SIGN_IDENTITY:-}} HARDENED_RUNTIME=${{HARDENED_RUNTIME:-}}" >> "{log_file}"
-                app="$PWD/.build/TailRemote.app"
+                app="$PWD/.build/PeerSeat.app"
                 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/Web"
-                printf 'binary' > "$app/Contents/MacOS/TailRemote"
+                printf 'binary' > "$app/Contents/MacOS/PeerSeat"
                 printf '<html></html>' > "$app/Contents/Resources/Web/index.html"
                 """,
             )
@@ -183,7 +183,7 @@ class MacOSReleaseContractTest(unittest.TestCase):
             env = {
                 "PATH": f"{stub_bin}:/usr/bin:/bin:/usr/sbin:/sbin",
                 "ARCH": "arm64",
-                "NOTARY_PROFILE": "tailremote-ci",
+                "NOTARY_PROFILE": "peerseat-ci",
                 "APPLE_TEAM_ID": TEAM_ID,
                 "STUB_IDENTITIES": f'  1) 0123456789ABCDEF "{DEV_ID}"\n     1 valid identities found',
                 "STUB_CODESIGN_META": default_meta,
@@ -219,6 +219,29 @@ class MacOSReleaseContractTest(unittest.TestCase):
         self.assertTrue(any(f.endswith(".dmg") for f in dist_files))
         self.assertTrue(any(f.endswith(".zip") for f in dist_files))
         self.assertTrue(any(f.endswith(".tar.xz") for f in dist_files))
+
+    def test_self_signed_mode_skips_notarization_but_verifies_signature(self):
+        name = "PeerSeat Self-Signed"
+        env = {"SELF_SIGNED": "1", "NOTARY_PROFILE": None, "APPLE_TEAM_ID": None}
+        meta = f"CodeDirectory v=20500 size=100 flags=0x0(none) hashes=1+2\nAuthority={name}\nTeamIdentifier=not set"
+        proc, calls, dist_files = self._run_release(env, {"STUB_CODESIGN_META": meta})
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn(f"SIGN_IDENTITY={name} HARDENED_RUNTIME=0", calls)
+        self.assertIn(f"codesign --force --sign {name} --timestamp=none", calls)
+        self.assertNotIn("xcrun", calls)
+        self.assertNotIn("spctl", calls)
+        self.assertTrue(any(f.endswith(".dmg") for f in dist_files))
+
+        failures = [
+            ({**env, "SIGN_IDENTITY": "-"}, {"STUB_CODESIGN_META": meta}),
+            (env, {"STUB_CODESIGN_META": meta, "STUB_SECURITY_FAIL": "1"}),
+            (env, {"STUB_CODESIGN_META": "Signature=adhoc"}),
+            (env, {"STUB_CODESIGN_META": meta, "STUB_CODESIGN_VERIFY_APP_FAIL": "1"}),
+        ]
+        for env_overrides, stub_env in failures:
+            with self.subTest(env_overrides=env_overrides, stub_env=stub_env):
+                proc, _, _ = self._run_release(env_overrides, stub_env)
+                self.assertNotEqual(proc.returncode, 0)
 
     def test_fails_before_build_on_missing_or_invalid_credentials(self):
         cases = [
@@ -283,7 +306,7 @@ class MacOSReleaseContractTest(unittest.TestCase):
     def test_release_workflow_enforces_fail_closed_macos_signing(self):
         yml = RELEASE_YML.read_text(encoding="utf-8")
 
-        cert_run = _extract_step_run(yml, "Import Apple Developer ID certificate")
+        cert_run = _extract_step_run(yml, "Import self-signed code signing certificate")
         cert_proc = subprocess.run(
             ["bash", "-euo", "pipefail", "-c", cert_run],
             env={"PATH": "/usr/bin:/bin", "MACOS_CERT_P12": "", "MACOS_CERT_PASSWORD": ""},
@@ -293,18 +316,8 @@ class MacOSReleaseContractTest(unittest.TestCase):
         )
         self.assertNotEqual(cert_proc.returncode, 0)
 
-        notary_run = _extract_step_run(yml, "Store Apple notarytool profile")
-        notary_proc = subprocess.run(
-            ["bash", "-euo", "pipefail", "-c", notary_run],
-            env={"PATH": "/usr/bin:/bin", "APPLE_ID": "", "APPLE_TEAM_ID": "", "APPLE_APP_PASSWORD": ""},
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        self.assertNotEqual(notary_proc.returncode, 0)
-
         build_step = _extract_step_block(yml, "Build and package macOS app")
-        self.assertIn("APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}", build_step)
+        self.assertIn("SELF_SIGNED: '1'", build_step)
         self.assertIn("run: ./macos/release.sh", build_step)
         self.assertIn("name: macos-arm64\n          if-no-files-found: error", yml)
 

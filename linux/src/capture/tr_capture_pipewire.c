@@ -418,7 +418,7 @@ tr_capture_pw_t *tr_capture_pw_create_ex(tr_portal_session_t *portal, uint32_t n
     pw->cursor.shapes = malloc(sizeof(*pw->cursor.shapes));
     if (pw->cursor.shapes) tr_cursor_hash_load(pw->cursor.shapes, &pw->theme);
 
-    pw->loop = pw_thread_loop_new("tailremote-pw-cap", NULL);
+    pw->loop = pw_thread_loop_new("peerseat-pw-cap", NULL);
     if (!pw->loop) {
         close(pw_fd);
         tr_pw_cursor_state_destroy(&pw->cursor);
@@ -449,7 +449,7 @@ tr_capture_pw_t *tr_capture_pw_create_ex(tr_portal_session_t *portal, uint32_t n
         PW_KEY_MEDIA_CATEGORY, "Capture",
         PW_KEY_MEDIA_ROLE, "Screen",
         NULL);
-    pw->stream = pw_stream_new(pw->core, "tailremote-screencast", props);
+    pw->stream = pw_stream_new(pw->core, "peerseat-screencast", props);
     if (!pw->stream) {
         goto fail_locked;
     }

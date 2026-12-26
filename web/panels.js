@@ -5,6 +5,8 @@ import { el, formatNetworkPath, renderStreamPanel, segmentedField } from './pane
 
 export { formatNetworkPath };
 
+const RELEASES_URL = 'https://github.com/d2n0s4ur/tailremote/releases/latest';
+
 const $ = (id) => document.getElementById(id);
 
 function formatDisplayMeta(d) {
@@ -58,7 +60,6 @@ export function installPanels({
   getLatestRtcStats,
   scheduleHide,
   clearHideTimer,
-  onHostUpdate,
   showToast,
   restoreStageFocus,
 }) {
@@ -112,15 +113,9 @@ export function installPanels({
     if (update.state === 'error') card.append(el('div', update.error ? localizeError(update.error) : t('update.failed'), 'updateError'));
     if (!busyUpdate()) {
       const button = el('button', t('update.action'), 'updatePrimary');
-      button.onclick = async () => {
-        button.disabled = true;
-        try {
-          const result = await api('/api/update/install', 'POST');
-          onHostUpdate(result.update);
-          if (result?.ok && result.update?.state === 'available') closePanel();
-        } catch (error) {
-          onHostUpdate({ ...update, state: 'error', error: error.detail || error.message });
-        }
+      button.onclick = () => {
+        window.open(RELEASES_URL, '_blank', 'noopener');
+        closePanel();
       };
       card.append(button);
     }

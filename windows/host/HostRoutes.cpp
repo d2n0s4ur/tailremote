@@ -478,27 +478,9 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
         writeUpdateStatus(doc.root().addObj("update"), updaterMgr.snapshot());
         reply(res, doc);
     });
-    srv.Post("/api/update/install", [&, isDirect](const Req& r, Res& res) {
-        const bool hostLocal = !isDirect && local(r);
-        bool relaunchPanel = false;
-        unsigned long panelPid = 0;
-        std::string manualLang;
-        if (hostLocal && !r.body.empty()) {
-            auto bodyDoc = JsonDoc::parse(r.body);
-            auto body = bodyDoc.root();
-            if (body.isObject()) {
-                relaunchPanel = body.boolean("relaunchPanel", false);
-                int64_t pidVal = body.i64("panelPid", 0);
-                if (pidVal > 0) panelPid = static_cast<unsigned long>(pidVal);
-                if (body.boolean("manual", false)) manualLang = resolvedLanguage();
-            }
-        }
-        if (!updaterMgr.installAvailable(relaunchPanel, panelPid, manualLang)) {
-            return replyError(res, "No update available.", 409);
-        }
-        auto doc = MutJsonDoc::object();
-        writeUpdateStatus(doc.root().addObj("update"), updaterMgr.snapshot());
-        reply(res, doc);
+    // Never installs: updates are downloaded by hand from the releases page.
+    srv.Post("/api/update/install", [](const Req&, Res& res) {
+        replyError(res, "In-app updates are turned off. Download the new version from the releases page.", 403);
     });
     auto displayModeRoute = [&, ownerOf](const Req& r, Res& res) {
         if (!physicalModes) return replyError(res, "Physical display modes unavailable", 404);
@@ -660,7 +642,7 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
                 }
             } else {
                 auto outDoc = MutJsonDoc::object();
-                outDoc.root().set("error", "Virtual Display Driver is not installed. Click Add Virtual Display in the TailRemote panel on Windows to install it in one click.")
+                outDoc.root().set("error", "Virtual Display Driver is not installed. Click Add Virtual Display in the PeerSeat panel on Windows to install it in one click.")
                              .set("code", "vdd-not-installed");
                 return reply(res, outDoc, 412);
             }

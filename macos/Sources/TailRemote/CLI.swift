@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 
 enum TailRemoteCLI {
-    private static let notRunningMsg = "TailRemote is not running. Run `tailremote start` first."
+    private static let notRunningMsg = "PeerSeat is not running. Run `peerseat start` first."
 
     static func shouldHandle(_ args: [String]) -> Bool {
         guard args.count >= 2 else { return false }
@@ -19,7 +19,7 @@ enum TailRemoteCLI {
     static func activateExistingIfRunning() {
         let myPID = ProcessInfo.processInfo.processIdentifier
         let existing = NSRunningApplication
-            .runningApplications(withBundleIdentifier: "com.reddawn.tailremote")
+            .runningApplications(withBundleIdentifier: "io.github.d2n0s4ur.peerseat")
             .contains { $0.processIdentifier != myPID }
         guard existing else { return }
         let status = (try? runOpen(["-a", resolveAppBundleURL().path])) ?? 0
@@ -64,25 +64,25 @@ enum TailRemoteCLI {
     @inline(never)
     private static func printHelp() {
         puts("""
-        TailRemote - Remote desktop over Tailscale
+        PeerSeat - Remote desktop over Tailscale
 
         Usage:
-          tailremote                         Open the TailRemote desktop window
-          tailremote start [--headless]      Launch host in background and wait until ready
-          tailremote stop                    Stop the running TailRemote host
-          tailremote status                  Show host status, URL, displays, and online peers
-          tailremote url                     Print this device's HTTPS remote desktop URL
-          tailremote update                  Check for updates and install if available
-          tailremote display add --width W --height H [--hidpi]
+          peerseat                         Open the PeerSeat desktop window
+          peerseat start [--headless]      Launch host in background and wait until ready
+          peerseat stop                    Stop the running PeerSeat host
+          peerseat status                  Show host status, URL, displays, and online peers
+          peerseat url                     Print this device's HTTPS remote desktop URL
+          peerseat update                  Check for updates
+          peerseat display add --width W --height H [--hidpi]
                                              Create a virtual display
-          tailremote display remove          Remove the virtual display
-          tailremote direct on [--port N]    Enable Direct Network (LAN / VPN) listener
-          tailremote direct off              Disable Direct Network listener
-          tailremote direct rotate-token     Generate a new Direct Network access token
-          tailremote wake <peer|mac>         Send Wake-on-LAN packet to an offline peer or MAC
-          tailremote --help                  Show this help message
+          peerseat display remove          Remove the virtual display
+          peerseat direct on [--port N]    Enable Direct Network (LAN / VPN) listener
+          peerseat direct off              Disable Direct Network listener
+          peerseat direct rotate-token     Generate a new Direct Network access token
+          peerseat wake <peer|mac>         Send Wake-on-LAN packet to an offline peer or MAC
+          peerseat --help                  Show this help message
 
-        Troubleshooting & agent guide: https://tailremote.com/SKILL.md
+        Troubleshooting & agent guide: https://github.com/d2n0s4ur/tailremote/blob/main/SKILL.md
         """)
     }
 
@@ -98,7 +98,7 @@ enum TailRemoteCLI {
         do {
             _ = try runOpen(["-g", "-a", appURL.path, "--args", "--headless"])
         } catch {
-            return fail("Could not launch TailRemote: " + error.localizedDescription)
+            return fail("Could not launch PeerSeat: " + error.localizedDescription)
         }
 
         var lastStatus: NSDictionary?
@@ -117,18 +117,18 @@ enum TailRemoteCLI {
         if let lastStatus {
             return emitStatus(lastStatus, includePeers: false)
         }
-        return failC("Timed out waiting for TailRemote host on 127.0.0.1:17581.")
+        return failC("Timed out waiting for PeerSeat host on 127.0.0.1:17581.")
     }
 
     @inline(never)
     private static func runStop() -> Int32 {
-        let running = NSRunningApplication.runningApplications(withBundleIdentifier: "com.reddawn.tailremote")
+        let running = NSRunningApplication.runningApplications(withBundleIdentifier: "io.github.d2n0s4ur.peerseat")
         let myPID = ProcessInfo.processInfo.processIdentifier
         var stopped = 0
         for app in running where app.processIdentifier != myPID {
             if app.terminate() { stopped += 1 }
         }
-        puts(stopped > 0 ? "Stopped TailRemote." : "TailRemote is not running.")
+        puts(stopped > 0 ? "Stopped PeerSeat." : "PeerSeat is not running.")
         return 0
     }
 
@@ -149,7 +149,7 @@ enum TailRemoteCLI {
         guard let status = fetchStatus() else {
             fputs("Status:   Not running\n", stderr)
             emitPeers(stream: stderr)
-            fputs("\nAction required:\n  - TailRemote is not running. Run `tailremote start`.\n", stderr)
+            fputs("\nAction required:\n  - PeerSeat is not running. Run `peerseat start`.\n", stderr)
             return 1
         }
         return emitStatus(status, includePeers: true)
@@ -182,18 +182,9 @@ enum TailRemoteCLI {
                 return 0
             }
 
-            switch localRequest(method: "POST", path: "/api/update/install", body: nil, timeout: 15) {
-            case .notRunning:
-                return fail(notRunningMsg)
-            case .transportError(let message):
-                return fail(message)
-            case .response(let installCode, let installData):
-                guard installCode == 200 else {
-                    return fail(extractError(installData) ?? "Could not start update.")
-                }
-                out("Updating " + current + " -> " + available + "...")
-                return 0
-            }
+            out("Update available: " + current + " -> " + available)
+            out("Download: " + AppUpdater.releasesURL.absoluteString)
+            return 0
         }
     }
 
@@ -235,7 +226,7 @@ enum TailRemoteCLI {
     @inline(never)
     private static func runDisplay(args: [String]) -> Int32 {
         guard let action = args.first else {
-            return failC("Usage: tailremote display add --width W --height H [--hidpi] | remove")
+            return failC("Usage: peerseat display add --width W --height H [--hidpi] | remove")
         }
         switch action {
         case "add":
@@ -282,7 +273,7 @@ enum TailRemoteCLI {
     @inline(never)
     private static func runDirect(args: [String]) -> Int32 {
         guard let action = args.first else {
-            return failC("Usage: tailremote direct on [--port N] | off | rotate-token")
+            return failC("Usage: peerseat direct on [--port N] | off | rotate-token")
         }
         var setEnabled: Bool?
         var setPort: Int?
@@ -331,7 +322,7 @@ enum TailRemoteCLI {
                 urls.append(DirectNetwork.shareURL(ip: iface.address, port: cfg.port, token: cfg.token))
             }
             let state = cfg.enabled ? "enabled" : "disabled"
-            outKV("Direct:   ", state + " (port " + String(cfg.port) + "; starts on next `tailremote start`)")
+            outKV("Direct:   ", state + " (port " + String(cfg.port) + "; starts on next `peerseat start`)")
             if cfg.enabled, !urls.isEmpty { printSectionC("URLs:", urls) }
             return 0
         case .transportError(let message):
@@ -364,7 +355,7 @@ enum TailRemoteCLI {
                 broadcastOverride = args[i + 1]
                 i += 2
             } else if arg == "--help" || arg == "-h" {
-                puts("Usage: tailremote wake <peer|mac> [--broadcast <ip>]")
+                puts("Usage: peerseat wake <peer|mac> [--broadcast <ip>]")
                 return 0
             } else if arg.hasPrefix("-") {
                 return fail("Unknown flag: " + arg)
@@ -376,7 +367,7 @@ enum TailRemoteCLI {
             }
         }
         guard let target, !target.isEmpty else {
-            return failC("Usage: tailremote wake <peer|mac> [--broadcast <ip>]")
+            return failC("Usage: peerseat wake <peer|mac> [--broadcast <ip>]")
         }
         if let broadcastOverride, !WakeOnLAN.isValidBroadcastIPv4(broadcastOverride) {
             return fail("Invalid broadcast IPv4 address: " + broadcastOverride)
@@ -397,7 +388,7 @@ enum TailRemoteCLI {
                     return fail(error.localizedDescription)
                 }
             }
-            return fail("No cached MAC address found for '" + target + "'. Run `tailremote status` while the peer is online first, or pass a MAC address (XX:XX:XX:XX:XX:XX).")
+            return fail("No cached MAC address found for '" + target + "'. Run `peerseat status` while the peer is online first, or pass a MAC address (XX:XX:XX:XX:XX:XX).")
         }
 
         do {
@@ -439,18 +430,18 @@ enum TailRemoteCLI {
 
         var actions: [String] = []
         if !screenRecording {
-            actions.append("Enable Screen Recording for TailRemote in System Settings -> Privacy & Security -> Screen Recording.")
+            actions.append("Enable Screen Recording for PeerSeat in System Settings -> Privacy & Security -> Screen Recording.")
         }
         if !accessibility {
-            actions.append("Enable Accessibility for TailRemote in System Settings -> Privacy & Security -> Accessibility.")
+            actions.append("Enable Accessibility for PeerSeat in System Settings -> Privacy & Security -> Accessibility.")
         }
         let tailscaleReady = url?.isEmpty == false && networkError == nil
         let directReady = directEnabled && boolVal(direct, "listening") && !directURLs.isEmpty && direct?["error"] == nil
         if !tailscaleReady && !directReady {
-            actions.append(rawStr(direct, "error") ?? networkError ?? "Connect Tailscale and enable HTTPS on your tailnet, or enable Direct Network (`tailremote direct on`).")
+            actions.append(rawStr(direct, "error") ?? networkError ?? "Connect Tailscale and enable HTTPS on your tailnet, or enable Direct Network (`peerseat direct on`).")
         }
         if displays.isEmpty {
-            actions.append("No display detected. Run `tailremote display add --width 1920 --height 1080 --hidpi` to create a virtual display.")
+            actions.append("No display detected. Run `peerseat display add --width 1920 --height 1080 --hidpi` to create a virtual display.")
         }
 
         let ready = actions.isEmpty
@@ -477,7 +468,7 @@ enum TailRemoteCLI {
         outKV("Device:   ", rawStr(status, "name") ?? "Mac")
         if let version, !version.isEmpty {
             if let availableVersion, !availableVersion.isEmpty, availableVersion != version {
-                outKV("Version:  ", version + " (" + availableVersion + " available; run `tailremote update`)")
+                outKV("Version:  ", version + " (" + availableVersion + " available; run `peerseat update`)")
             } else {
                 outKV("Version:  ", version)
             }
@@ -529,7 +520,7 @@ enum TailRemoteCLI {
         if !actions.isEmpty { printSectionC("\nAction required:", actions) }
         if !hints.isEmpty { printSectionC("\nHints:", hints) }
         if !actions.isEmpty || !hints.isEmpty {
-            puts("\nHelp:     https://tailremote.com/SKILL.md")
+            puts("\nHelp:     https://github.com/d2n0s4ur/tailremote/blob/main/SKILL.md")
         }
         return 0
     }
@@ -696,14 +687,14 @@ enum TailRemoteCLI {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
         let sem = DispatchSemaphore(value: 0)
-        var result: LocalRequestResult = .transportError("Could not reach local TailRemote host.")
+        var result: LocalRequestResult = .transportError("Could not reach local PeerSeat host.")
         URLSession.shared.dataTask(with: req) { data, response, error in
             if let http = response as? HTTPURLResponse {
                 result = .response(http.statusCode, data)
             } else if let urlErr = error as? URLError, urlErr.code == .cannotConnectToHost {
                 result = .notRunning
             } else {
-                result = .transportError(error?.localizedDescription ?? "Could not reach local TailRemote host.")
+                result = .transportError(error?.localizedDescription ?? "Could not reach local PeerSeat host.")
             }
             sem.signal()
         }.resume()
@@ -733,11 +724,11 @@ enum TailRemoteCLI {
         if bundleURL.pathExtension == "app" {
             return bundleURL
         }
-        let systemApp = URL(fileURLWithPath: "/Applications/TailRemote.app")
+        let systemApp = URL(fileURLWithPath: "/Applications/PeerSeat.app")
         if FileManager.default.fileExists(atPath: systemApp.path) {
             return systemApp
         }
-        return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications/TailRemote.app")
+        return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications/PeerSeat.app")
     }
 
     @inline(never)

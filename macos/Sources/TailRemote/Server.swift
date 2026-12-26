@@ -109,9 +109,9 @@ actor HostHTTPServer {
     private var remoteOrigin: String?
     private var remoteAvailable = false
 
-    /// Thread-safe lazily-cached 180×180 PNG rendered once from `TailRemote.icns` in the app bundle.
+    /// Thread-safe lazily-cached 180×180 PNG rendered once from `PeerSeat.icns` in the app bundle.
     static let cachedAppleTouchIconPNG: Data? = {
-        guard let url = Bundle.main.url(forResource: "TailRemote", withExtension: "icns") else {
+        guard let url = Bundle.main.url(forResource: "PeerSeat", withExtension: "icns") else {
             return nil
         }
         return renderAppleTouchIconPNG(from: url)
@@ -266,7 +266,7 @@ actor HostHTTPServer {
             do { try await newServer.run { request in await self.httpResponseDirect(to: request) } }
             catch is CancellationError { }
             catch {
-                NSLog("TailRemote Direct HTTP: %@", error.localizedDescription)
+                NSLog("PeerSeat Direct HTTP: %@", error.localizedDescription)
             }
         }
         do {
@@ -324,7 +324,7 @@ actor HostHTTPServer {
         let boundPort = await listeningPort
         let localAuthority = boundPort.map { "127.0.0.1:\($0)" }
         let localSecretOk = !localKey.isEmpty
-            && headers["x-tailremote-local"].map { DirectNetworkConfig.constantTimeEqual($0, localKey) } == true
+            && headers["x-peerseat-local"].map { DirectNetworkConfig.constantTimeEqual($0, localKey) } == true
         let local = host == localAuthority && headers["x-forwarded-for"] == nil && localSecretOk
         let origin = (local ? "http://" : "https://") + host
         let isVerifiedRemote = !local
@@ -337,7 +337,7 @@ actor HostHTTPServer {
         if !local && !remoteAvailable {
             if request.path.hasPrefix("/api/") && request.method != "GET",
                !originMatches(headers["origin"], expected: origin) {
-                return .error("Open this action from TailRemote.", status: 403)
+                return .error("Open this action from PeerSeat.", status: 403)
             }
             return .error(
                 TSAccess.AccessError.reconnecting.errorDescription ?? "Tailscale is reconnecting...",
@@ -452,8 +452,11 @@ actor HostHTTPServer {
         if path == "/" || path.hasPrefix("/display/") {
             return ("index.html", "text/html; charset=utf-8")
         }
-        // The bundle ships flat, read-only web assets.
         let file = String(path.dropFirst())
+        if file.hasPrefix("i18n/"), file.hasSuffix(".json"), !file.dropFirst("i18n/".count).contains("/") {
+            return (file, "application/json")
+        }
+        // Everything else in the bundle is a flat, read-only web asset.
         guard !file.contains("/") else { return nil }
         switch (file as NSString).pathExtension {
         case "js": return (file, "text/javascript")
@@ -491,7 +494,7 @@ actor HostHTTPServer {
     func response(to request: HTTPRequest, local: Bool, direct: Bool, origin: String, clientIP: String?, hostHeader: String?, inlineStatus: Bool = true) async -> HostResponse {
         if request.path == "/api/files/upload" && request.method == "POST" {
             guard originMatches(request.headers["origin"], expected: origin) else {
-                return .error("Open this action from TailRemote.", status: 403)
+                return .error("Open this action from PeerSeat.", status: 403)
             }
             return await handleFileUpload(request)
         }
@@ -500,7 +503,7 @@ actor HostHTTPServer {
         }
         if request.path.hasPrefix("/api/") {
             if request.method != "GET" && !originMatches(request.headers["origin"], expected: origin) {
-                return .error("Open this action from TailRemote.", status: 403)
+                return .error("Open this action from PeerSeat.", status: 403)
             }
             // JSON can encode each clipboard byte as a six-byte Unicode escape.
             let maxBytes = request.path == "/api/clipboard" ? (12 * 1024 * 1024 + 4096) : (512 * 1024)

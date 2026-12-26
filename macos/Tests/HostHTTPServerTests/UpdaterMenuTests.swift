@@ -104,13 +104,13 @@ final class UpdaterMenuTests: XCTestCase {
         }
         initialWindowIDs = Set(NSApp.windows.map { ObjectIdentifier($0) })
         fixtureRoot = FileManager.default.temporaryDirectory
-            .appendingPathComponent("TailRemote-UpdaterTests-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("PeerSeat-UpdaterTests-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: fixtureRoot, withIntermediateDirectories: true)
         let defaultApp = try createAppBundle(
-            at: fixtureRoot.appendingPathComponent("Applications/TailRemote.app", isDirectory: true),
+            at: fixtureRoot.appendingPathComponent("Applications/PeerSeat.app", isDirectory: true),
             version: "2.0.0"
         )
-        defaultExecutableURL = defaultApp.appendingPathComponent("Contents/MacOS/TailRemote")
+        defaultExecutableURL = defaultApp.appendingPathComponent("Contents/MacOS/PeerSeat")
         let execURL = defaultExecutableURL!
         updater = AppUpdater(
             makeSessionConfiguration: {
@@ -118,7 +118,7 @@ final class UpdaterMenuTests: XCTestCase {
                 config.protocolClasses = [StubUpdaterURLProtocol.self]
                 return config
             },
-            executableURLProvider: { execURL }
+            executableURLProvider: { execURL }, installsInApp: true
         )
         delegate = AppDelegate(updater: updater)
     }
@@ -150,7 +150,7 @@ final class UpdaterMenuTests: XCTestCase {
         version: String? = "2.0.0",
         bundleID: String = InstalledAppBundle.expectedBundleIdentifier,
         packageType: String = InstalledAppBundle.expectedPackageType,
-        executableName: String = "TailRemote",
+        executableName: String = "PeerSeat",
         actualExecutableName: String? = nil,
         adHocSign: Bool = false
     ) throws -> URL {
@@ -194,7 +194,7 @@ final class UpdaterMenuTests: XCTestCase {
                 config.protocolClasses = [StubUpdaterURLProtocol.self]
                 return config
             },
-            executableURLProvider: { executableURL }
+            executableURLProvider: { executableURL }, installsInApp: true
         )
     }
 
@@ -233,7 +233,7 @@ final class UpdaterMenuTests: XCTestCase {
             "platforms": [
                 "macos": [
                     "version": version,
-                    "url": "https://updates.tailremote.com/downloads/TailRemote-\(version).zip",
+                    "url": "https://github.com/d2n0s4ur/tailremote/releases/download/test/PeerSeat-\(version).zip",
                     "sha256": String(repeating: "a", count: 64),
                 ],
             ],
@@ -479,11 +479,11 @@ final class UpdaterMenuTests: XCTestCase {
     }
 
     func testArm64XzOTASelectedOnMacOS14PlusAndFallsBackToZipOnMacOS13() throws {
-        let zipURL = "https://updates.tailremote.com/downloads/TailRemote-2.4.0-arm64.zip"
+        let zipURL = "https://github.com/d2n0s4ur/tailremote/releases/download/test/PeerSeat-2.4.0-arm64.zip"
         let zipSha = String(repeating: "a", count: 64)
-        let xzURL = "https://updates.tailremote.com/downloads/TailRemote-2.4.0-arm64.tar.xz"
+        let xzURL = "https://github.com/d2n0s4ur/tailremote/releases/download/test/PeerSeat-2.4.0-arm64.tar.xz"
         let xzSha = String(repeating: "b", count: 64)
-        let xzArm64URL = "https://updates.tailremote.com/downloads/TailRemote-2.4.0-arm64-bcj.tar.xz"
+        let xzArm64URL = "https://github.com/d2n0s4ur/tailremote/releases/download/test/PeerSeat-2.4.0-arm64-bcj.tar.xz"
         let xzArm64Sha = String(repeating: "c", count: 64)
 
         let arm64OnlyPayload: [String: Any] = [

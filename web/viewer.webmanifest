@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "TailRemote",
-  "short_name": "TailRemote",
+  "name": "PeerSeat",
+  "short_name": "PeerSeat",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

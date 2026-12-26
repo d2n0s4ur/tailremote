@@ -1,7 +1,16 @@
 # Changelog
 
-All notable changes to TailRemote are documented in this file.
+All notable changes to PeerSeat are documented in this file. Versions up to v2.5.0 are TailRemote releases from before the fork.
 Each release section is the single source of truth for GitHub Release notes (extracted via `python3 scripts/extract-changelog.py <version>`).
+
+## Unreleased
+
+First version of PeerSeat, an unofficial fork of [TailRemote](https://github.com/LewisOrton/tailremote) v2.5.0.
+
+- New name, bundle ID, Windows service, settings folder, and packages. Settings from TailRemote are not carried over.
+- Updates are only announced, with a link to the download page. Nothing is installed automatically, and remote viewers can no longer start an update.
+- Translations are served by the host instead of a CDN, so other languages also work without internet access.
+- macOS builds can be signed with a free self-signed certificate, which keeps permissions across updates.
 
 ## v2.5.0 (2026-12-25)
 
