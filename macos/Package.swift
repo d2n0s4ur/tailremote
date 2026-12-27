@@ -55,7 +55,10 @@ let mbedtlsSSLLib = dtlsServerOnly
 let package = Package(
     name: "TailRemote",
     platforms: [.macOS(.v13)],
-    products: [.executable(name: "TailRemote", targets: ["TailRemote"])],
+    products: [
+        .executable(name: "TailRemote", targets: ["TailRemote"]),
+        .executable(name: "PeerSeatViewer", targets: ["PeerSeatViewer"])
+    ],
     targets: [
         .target(
             name: "CTailRTC",
@@ -74,6 +77,8 @@ let package = Package(
         ),
         .target(name: "VirtualDisplay", linkerSettings: [.linkedFramework("CoreGraphics"), .linkedFramework("Foundation")]),
         .executableTarget(name: "TailRemote", dependencies: ["CTailRTC", "VirtualDisplay"]),
-        .testTarget(name: "HostHTTPServerTests", dependencies: ["TailRemote"])
+        .executableTarget(name: "PeerSeatViewer"),
+        .testTarget(name: "HostHTTPServerTests", dependencies: ["TailRemote"]),
+        .testTarget(name: "PeerSeatViewerTests", dependencies: ["PeerSeatViewer"])
     ]
 )

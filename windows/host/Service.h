@@ -24,6 +24,10 @@ struct ServiceStartResult {
 void wakeDisplay();
 bool syncInputDesktop();
 bool triggerRemoteSas();
+// Locks this PC. Refused without Remote Unlock, because the viewer could not sign in again.
+bool lockForRemote();
+// This process belongs to the Remote Unlock service, so it also works on the lock screen.
+bool remoteUnlockReady();
 bool serviceInstalled();
 bool serviceManaged();
 ServiceChildExit lastServiceChildExit();

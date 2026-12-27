@@ -1,6 +1,7 @@
 #pragma once
 
 #include "tr_host.h"
+#include "tr_access.h"
 #include "tr_capture_fit.h"
 #include "tr_vdisp_state.h"
 #include "tr_update.h"
@@ -118,6 +119,7 @@ struct tr_host {
     char hostname[128];
     const char *device_type;
     char direct_token[65];
+    tr_access_t *access;
     char local_key[65];
     bool local_key_written;
     char url[320];
@@ -140,10 +142,7 @@ struct tr_host {
     tr_update_info_t update;
     uint64_t update_checked_ms;
     bool update_refresh_requested;
-    bool update_install_requested;
     char update_error[128];
-    bool update_launching;
-    uint64_t update_launch_ms;
     char notified_update_version[64];
 
     pthread_mutex_t mu;
@@ -219,7 +218,7 @@ void tr_host_teardown_session_resources(tr_session_t *s);
 
 /* tr_host_offer.c */
 void tr_host_handle_offer(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp_req_t *req,
-                          bool is_direct_req, uint64_t offer_direct_gen);
+                          bool is_direct_req, uint64_t offer_auth_gen);
 
 /* tr_host_sessions.c */
 bool tr_host_parse_valid_fps(const tr_jv_t *v, int *out);

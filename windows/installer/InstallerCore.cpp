@@ -30,7 +30,7 @@ bool isElevated() {
 bool isServiceInstalled() {
     SC_HANDLE scm = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
     if (!scm) return false;
-    SC_HANDLE svc = OpenServiceW(scm, L"TailRemote", SERVICE_QUERY_STATUS);
+    SC_HANDLE svc = OpenServiceW(scm, L"PeerSeat", SERVICE_QUERY_STATUS);
     bool exists = svc != nullptr;
     if (svc) CloseServiceHandle(svc);
     CloseServiceHandle(scm);
@@ -50,7 +50,7 @@ std::wstring defaultInstallDir() {
     for (HKEY root : {HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER}) {
         wchar_t buf[MAX_PATH]{};
         DWORD sz = sizeof(buf);
-        if (RegGetValueW(root, L"Software\\TailRemote", L"InstallLocation", RRF_RT_REG_SZ, nullptr, buf, &sz) ==
+        if (RegGetValueW(root, L"Software\\PeerSeat", L"InstallLocation", RRF_RT_REG_SZ, nullptr, buf, &sz) ==
                 ERROR_SUCCESS &&
             wcslen(buf) > 0) {
             return buf;
@@ -58,11 +58,11 @@ std::wstring defaultInstallDir() {
     }
     PWSTR pf = nullptr;
     if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_ProgramFiles, 0, nullptr, &pf)) && pf) {
-        auto p = fs::join(pf, L"TailRemote");
+        auto p = fs::join(pf, L"PeerSeat");
         CoTaskMemFree(pf);
         return p;
     }
-    return L"C:\\Program Files\\TailRemote";
+    return L"C:\\Program Files\\PeerSeat";
 }
 
 static std::wstring normalizeDirPath(const std::wstring &p) {
@@ -77,7 +77,7 @@ static bool isRegisteredInstallDir(const std::wstring &candidate) {
     for (HKEY root : {HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER}) {
         wchar_t buf[MAX_PATH]{};
         DWORD sz = sizeof(buf);
-        if (RegGetValueW(root, L"Software\\TailRemote", L"InstallLocation", RRF_RT_REG_SZ, nullptr, buf, &sz) ==
+        if (RegGetValueW(root, L"Software\\PeerSeat", L"InstallLocation", RRF_RT_REG_SZ, nullptr, buf, &sz) ==
                 ERROR_SUCCESS &&
             wcslen(buf) > 0) {
             if (_wcsicmp(candNorm.c_str(), normalizeDirPath(buf).c_str()) == 0)
@@ -85,6 +85,35 @@ static bool isRegisteredInstallDir(const std::wstring &candidate) {
         }
     }
     return false;
+}
+
+// Files an installation without install-manifest.txt may have.
+static std::vector<std::wstring> knownInstalledFiles(const std::wstring &targetDir) {
+    std::vector<std::wstring> files(std::begin(kInstalledFiles), std::end(kInstalledFiles));
+    const auto webDir = fs::join(targetDir, L"Web");
+    if (fs::isDirectory(webDir) && !fs::isReparsePoint(webDir)) {
+        fs::forEachRecursive(webDir, [&](const fs::DirEntry &entry) {
+            if (entry.isRegularFile()) files.push_back(fs::join(L"Web", entry.relPath));
+        });
+    }
+    return files;
+}
+
+// What an earlier PeerSeat left behind may be installed over: its own folder in Program Files, or any
+// folder with nothing but PeerSeat's files. Elsewhere other files could be a planted DLL.
+static bool isLeftoverInstallDir(const std::wstring &dir) {
+    if (fs::isReparsePoint(dir)) return false;
+    PWSTR pf = nullptr;
+    std::wstring own;
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_ProgramFiles, 0, nullptr, &pf)) && pf) own = fs::join(pf, L"PeerSeat");
+    CoTaskMemFree(pf);
+    if (!own.empty() && _wcsicmp(normalizeDirPath(dir).c_str(), normalizeDirPath(own).c_str()) == 0) return true;
+    bool only = true;
+    const bool listed = fs::forEachDirEntry(dir, [&](const fs::DirEntry &entry) {
+        only = !entry.isReparsePoint() && isInstalledName(entry.name, entry.isDirectory());
+        return only;
+    });
+    return listed && only;
 }
 
 bool isSafeInstallDir(const std::wstring &dir, std::wstring &errOut) {
@@ -103,8 +132,8 @@ bool isSafeInstallDir(const std::wstring &dir, std::wstring &errOut) {
         return false;
     }
     if (fs::isEmptyDir(norm)) return true;
-    if (isRegisteredInstallDir(norm)) return true;
-    errOut = L"Selected folder is not empty. Choose an empty folder or the existing TailRemote folder.";
+    if (isRegisteredInstallDir(norm) || isLeftoverInstallDir(norm)) return true;
+    errOut = L"Selected folder is not empty. Choose an empty folder or the existing PeerSeat folder.";
     return false;
 }
 
@@ -182,11 +211,12 @@ static void updateSystemPath(const std::wstring &dir, bool add) {
     RegCloseKey(key);
 }
 
-static void createShortcutAt(const KNOWNFOLDERID &folderId, const std::wstring &targetExe) {
+static void createShortcutAt(const KNOWNFOLDERID &folderId, const std::wstring &targetExe,
+                             const wchar_t *name = L"PeerSeat.lnk") {
     PWSTR folder = nullptr;
     if (FAILED(SHGetKnownFolderPath(folderId, 0, nullptr, &folder)) || !folder)
         return;
-    auto linkPath = fs::join(folder, L"TailRemote.lnk");
+    auto linkPath = fs::join(folder, name);
     CoTaskMemFree(folder);
 
     ComPtr<IShellLinkW> link;
@@ -194,7 +224,7 @@ static void createShortcutAt(const KNOWNFOLDERID &folderId, const std::wstring &
         return;
     link->SetPath(targetExe.c_str());
     link->SetWorkingDirectory(fs::parentPath(targetExe).c_str());
-    link->SetDescription(L"TailRemote Remote Desktop");
+    link->SetDescription(L"PeerSeat Remote Desktop");
     link->SetIconLocation(targetExe.c_str(), 0);
     ComPtr<IPersistFile> pf;
     if (SUCCEEDED(link.As(&pf))) {
@@ -202,10 +232,10 @@ static void createShortcutAt(const KNOWNFOLDERID &folderId, const std::wstring &
     }
 }
 
-static void removeShortcutAt(const KNOWNFOLDERID &folderId) {
+static void removeShortcutAt(const KNOWNFOLDERID &folderId, const wchar_t *name = L"PeerSeat.lnk") {
     PWSTR folder = nullptr;
     if (SUCCEEDED(SHGetKnownFolderPath(folderId, 0, nullptr, &folder)) && folder) {
-        fs::removePath(fs::join(folder, L"TailRemote.lnk"));
+        fs::removePath(fs::join(folder, name));
         CoTaskMemFree(folder);
     }
 }
@@ -220,16 +250,17 @@ static void createDesktopShortcut(const std::wstring &targetExe) {
 
 static void removeShortcuts() {
     removeShortcutAt(FOLDERID_CommonPrograms);
+    removeShortcutAt(FOLDERID_CommonPrograms, L"PeerSeat Viewer.lnk");
     removeShortcutAt(FOLDERID_PublicDesktop);
     removeShortcutAt(FOLDERID_Desktop);
 }
 
 static void stopRunningInstances() {
-    if (HWND h = FindWindowW(L"TailRemote.NativePanel", nullptr)) PostMessageW(h, WM_CLOSE, 0, 0);
-    if (HWND h = FindWindowW(L"TailRemoteHost", nullptr)) PostMessageW(h, WM_CLOSE, 0, 0);
+    if (HWND h = FindWindowW(L"PeerSeat.NativePanel", nullptr)) PostMessageW(h, WM_CLOSE, 0, 0);
+    if (HWND h = FindWindowW(L"PeerSeatHost", nullptr)) PostMessageW(h, WM_CLOSE, 0, 0);
     SC_HANDLE scm = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
     if (scm) {
-        SC_HANDLE svc = OpenServiceW(scm, L"TailRemote", SERVICE_STOP | SERVICE_QUERY_STATUS);
+        SC_HANDLE svc = OpenServiceW(scm, L"PeerSeat", SERVICE_STOP | SERVICE_QUERY_STATUS);
         if (svc) {
             SERVICE_STATUS st{};
             ControlService(svc, SERVICE_CONTROL_STOP, &st);
@@ -254,8 +285,9 @@ static void stopRunningInstances() {
         if (Process32FirstW(snap, &pe)) {
             do {
                 if (pe.th32ProcessID == selfPid || (gSetupUiPid && pe.th32ProcessID == gSetupUiPid)) continue;
-                if (_wcsicmp(pe.szExeFile, L"TailRemote.Panel.exe") == 0 ||
-                    _wcsicmp(pe.szExeFile, L"TailRemote.exe") == 0) {
+                if (_wcsicmp(pe.szExeFile, L"PeerSeat.Panel.exe") == 0 ||
+                    _wcsicmp(pe.szExeFile, L"PeerSeat.Viewer.exe") == 0 ||
+                    _wcsicmp(pe.szExeFile, L"PeerSeat.exe") == 0) {
                     if (HANDLE proc = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, pe.th32ProcessID)) {
                         TerminateProcess(proc, 1);
                         WaitForSingleObject(proc, 3000);
@@ -317,6 +349,47 @@ static bool hasReparsePoint(const std::wstring &p) {
     return fs::isReparsePoint(p);
 }
 
+// An earlier uninstall may have asked Windows to delete these at the next restart. That must not hit
+// the copy we are about to install.
+static void cancelPendingDeletes(const std::wstring &targetDir) {
+    constexpr auto kKey = L"SYSTEM\\CurrentControlSet\\Control\\Session Manager";
+    constexpr auto kValue = L"PendingFileRenameOperations";
+    HKEY key = nullptr;
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, kKey, 0, KEY_QUERY_VALUE | KEY_SET_VALUE, &key) != ERROR_SUCCESS) return;
+    DWORD type = 0, size = 0;
+    if (RegQueryValueExW(key, kValue, nullptr, &type, nullptr, &size) == ERROR_SUCCESS && type == REG_MULTI_SZ && size) {
+        std::vector<wchar_t> value(size / sizeof(wchar_t));
+        size = DWORD(value.size() * sizeof(wchar_t));
+        if (RegQueryValueExW(key, kValue, nullptr, &type, reinterpret_cast<BYTE *>(value.data()), &size) == ERROR_SUCCESS) {
+            value.resize(size / sizeof(wchar_t));
+            const auto same = dropPendingDeletes(value, {});
+            const auto kept = dropPendingDeletes(value, {fs::join(targetDir, L"PeerSeat.exe"), fs::join(targetDir, L"Uninstall.exe")});
+            if (kept.empty() && !same.empty()) RegDeleteValueW(key, kValue);
+            else if (kept.size() != same.size())
+                RegSetValueExW(key, kValue, 0, REG_MULTI_SZ, reinterpret_cast<const BYTE *>(kept.data()), DWORD(kept.size() * sizeof(wchar_t)));
+        }
+    }
+    RegCloseKey(key);
+}
+
+// Windows does not delete a running program, but it does let us move it. Returns where the file is now,
+// or an empty string if it is gone.
+static std::wstring moveOutOfInstallDir(const std::wstring &path, const std::wstring &targetDir) {
+    if (!fs::exists(path)) return {};
+    fs::removePath(path);
+    if (!fs::exists(path)) return {};
+    wchar_t windows[MAX_PATH]{};
+    GetSystemWindowsDirectoryW(windows, ARRAYSIZE(windows));
+    const std::wstring name = L"PeerSeat-uninstall-" + std::to_wstring(GetCurrentProcessId()) + L"-" +
+                              std::to_wstring(GetTickCount64()) + L".old";
+    // The second place is for installations on another drive: a running program cannot change drives.
+    for (const auto &dir : {fs::join(windows, L"Temp"), fs::parentPath(targetDir)}) {
+        const auto to = fs::join(dir, name);
+        if (MoveFileExW(path.c_str(), to.c_str(), 0)) return to;
+    }
+    return path;
+}
+
 bool performInstall(const std::wstring &targetDirStr, bool installService, bool desktopShortcut,
                     std::wstring &errOut, uint32_t *codeOut) {
     if (codeOut) *codeOut = 0;
@@ -355,9 +428,9 @@ bool performInstall(const std::wstring &targetDirStr, bool installService, bool 
         errOut = L"Could not unpack the installer files.";
         return failStage(tv::SetupStage::ExtractPayload);
     }
-    if (fs::exists(fs::join(fs::join(sourceRoot, L"TailRemote"), L"TailRemote.exe")))
-        sourceRoot = fs::join(sourceRoot, L"TailRemote");
-    if (hasReparsePoint(sourceRoot) || !fs::exists(fs::join(sourceRoot, L"TailRemote.exe"))) {
+    if (fs::exists(fs::join(fs::join(sourceRoot, L"PeerSeat"), L"PeerSeat.exe")))
+        sourceRoot = fs::join(sourceRoot, L"PeerSeat");
+    if (hasReparsePoint(sourceRoot) || !fs::exists(fs::join(sourceRoot, L"PeerSeat.exe"))) {
         cleanupOwned();
         errOut = L"The installer files are incomplete.";
         return failStage(tv::SetupStage::ExtractPayload, ERROR_FILE_NOT_FOUND);
@@ -384,6 +457,8 @@ bool performInstall(const std::wstring &targetDirStr, bool installService, bool 
     auto manifestPath = fs::join(targetDir, L"install-manifest.txt");
     if (fs::isRegularFile(manifestPath)) {
         previousRelPaths = readManifestLines(manifestPath);
+    } else {
+        previousRelPaths = knownInstalledFiles(targetDir);
     }
 
     std::vector<std::wstring> installedRelPaths;
@@ -419,7 +494,7 @@ bool performInstall(const std::wstring &targetDirStr, bool installService, bool 
         }
         if (!copied) {
             copyFailErr = lastCopyErr;
-            errOut = L"Could not copy all files. Close TailRemote and try again.";
+            errOut = L"Could not copy all files. Close PeerSeat and try again.";
             copyOk = false;
             return false;
         }
@@ -442,6 +517,8 @@ bool performInstall(const std::wstring &targetDirStr, bool installService, bool 
         return failStage(tv::SetupStage::CopyFiles, enumErr);
     }
     cleanupOwned();
+
+    cancelPendingDeletes(targetDir);
 
     installedRelPaths.push_back(L"install-manifest.txt");
 
@@ -500,11 +577,12 @@ bool performInstall(const std::wstring &targetDirStr, bool installService, bool 
         }
     }
 
-    auto hostExe = fs::join(targetDir, L"TailRemote.exe");
+    auto hostExe = fs::join(targetDir, L"PeerSeat.exe");
     tv::ensureFirewallRules(hostExe);
 
     // Start Menu shortcut (always) + optional Desktop shortcut & system PATH
     createStartMenuShortcut(hostExe);
+    createShortcutAt(FOLDERID_CommonPrograms, fs::join(targetDir, L"PeerSeat.Viewer.exe"), L"PeerSeat Viewer.lnk");
     if (desktopShortcut) createDesktopShortcut(hostExe);
     updateSystemPath(targetDir, true);
 
@@ -515,13 +593,13 @@ bool performInstall(const std::wstring &targetDirStr, bool installService, bool 
     auto setRegDw = [](HKEY root, const wchar_t *sub, const wchar_t *name, DWORD val) {
         RegSetKeyValueW(root, sub, name, REG_DWORD, &val, sizeof(val));
     };
-    constexpr auto kAppKey = L"Software\\TailRemote";
-    constexpr auto kUninstKey = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\TailRemote";
+    constexpr auto kAppKey = L"Software\\PeerSeat";
+    constexpr auto kUninstKey = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\PeerSeat";
     setRegSz(HKEY_LOCAL_MACHINE, kAppKey, L"InstallLocation", targetDir);
     setRegSz(HKEY_LOCAL_MACHINE, kAppKey, L"Version", gVersion);
-    setRegSz(HKEY_LOCAL_MACHINE, kUninstKey, L"DisplayName", L"TailRemote");
+    setRegSz(HKEY_LOCAL_MACHINE, kUninstKey, L"DisplayName", L"PeerSeat");
     setRegSz(HKEY_LOCAL_MACHINE, kUninstKey, L"DisplayVersion", gVersion);
-    setRegSz(HKEY_LOCAL_MACHINE, kUninstKey, L"Publisher", L"TailRemote");
+    setRegSz(HKEY_LOCAL_MACHINE, kUninstKey, L"Publisher", L"PeerSeat");
     setRegSz(HKEY_LOCAL_MACHINE, kUninstKey, L"DisplayIcon", hostExe);
     setRegSz(HKEY_LOCAL_MACHINE, kUninstKey, L"InstallLocation", targetDir);
     setRegSz(HKEY_LOCAL_MACHINE, kUninstKey, L"UninstallString",
@@ -572,7 +650,7 @@ bool performInstall(const std::wstring &targetDirStr, bool installService, bool 
 bool performUninstall(std::wstring &errOut, uint32_t *codeOut) {
     if (codeOut) *codeOut = 0;
     std::wstring targetDir = fs::stripTrailingSeparators(fs::normalize(defaultInstallDir()));
-    auto hostExe = fs::join(targetDir, L"TailRemote.exe");
+    auto hostExe = fs::join(targetDir, L"PeerSeat.exe");
     if (fs::exists(hostExe)) {
         runHidden(hostExe, L"\"" + hostExe + L"\" --uninstall-service", 15000);
     }
@@ -581,12 +659,12 @@ bool performUninstall(std::wstring &errOut, uint32_t *codeOut) {
 
     removeShortcuts();
     updateSystemPath(targetDir, false);
-    RegDeleteKeyValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", L"TailRemote");
-    RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\TailRemote");
-    RegDeleteTreeW(HKEY_LOCAL_MACHINE, L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\TailRemote");
-    RegDeleteTreeW(HKEY_LOCAL_MACHINE, L"Software\\TailRemote");
+    RegDeleteKeyValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", L"PeerSeat");
+    RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\PeerSeat");
+    RegDeleteTreeW(HKEY_LOCAL_MACHINE, L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\PeerSeat");
+    RegDeleteTreeW(HKEY_LOCAL_MACHINE, L"Software\\PeerSeat");
 
-    // Remove only TailRemote-installed files (manifest-driven, never recursive delete of user files)
+    // Remove only PeerSeat-installed files (manifest-driven, never recursive delete of user files)
     if (!targetDir.empty() && fs::isAbsolute(targetDir) && !fs::isRootPath(targetDir) &&
         fs::isDirectory(targetDir)) {
         std::vector<std::wstring> relFiles;
@@ -595,18 +673,7 @@ bool performUninstall(std::wstring &errOut, uint32_t *codeOut) {
             relFiles = readManifestLines(manifestPath);
         } else {
             // Fallback for legacy installs predating install-manifest.txt
-            relFiles = {
-                L"TailRemote.exe", L"tailremote.com", L"LICENSE", L"THIRD_PARTY_LICENSES.md",
-                L"Uninstall.exe", L"install-manifest.txt",
-            };
-            auto webDir = fs::join(targetDir, L"Web");
-            if (fs::isDirectory(webDir)) {
-                fs::forEachRecursive(webDir, [&](const fs::DirEntry &entry) {
-                    if (entry.isRegularFile()) {
-                        relFiles.push_back(fs::join(L"Web", entry.relPath));
-                    }
-                });
-            }
+            relFiles = knownInstalledFiles(targetDir);
         }
 
         std::vector<std::wstring> candidateDirs;
@@ -630,25 +697,32 @@ bool performUninstall(std::wstring &errOut, uint32_t *codeOut) {
             fs::removePath(d);
         }
 
-        // Elevated deferred cleanup: wait for the setup UI (or self) to exit, then delete
-        // TailRemote.exe / legacy Uninstall.exe and remove targetDir only if empty.
-        auto legacyUninstall = fs::join(targetDir, L"Uninstall.exe");
-        MoveFileExW(hostExe.c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
-        MoveFileExW(legacyUninstall.c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
-
-        DWORD waitPid = gSetupUiPid ? gSetupUiPid : GetCurrentProcessId();
+        // The setup UI and this process still run from the installed files. Move those out of the way and
+        // remove targetDir now, but only if nothing else is in it.
         wchar_t sysDir[MAX_PATH]{};
         GetSystemDirectoryW(sysDir, ARRAYSIZE(sysDir));
+        SetCurrentDirectoryW(sysDir);
+        const auto leftHost = moveOutOfInstallDir(hostExe, targetDir);
+        const auto leftLegacy = moveOutOfInstallDir(fs::join(targetDir, L"Uninstall.exe"), targetDir);
+        RemoveDirectoryW(targetDir.c_str());
+
+        // Deferred cleanup: once the setup UI (or this process) exits, delete what was moved and try
+        // targetDir again. A restart is the last resort.
+        for (const auto &left : {leftHost, leftLegacy})
+            if (!left.empty()) MoveFileExW(left.c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
+        if (fs::isEmptyDir(targetDir) || (!leftHost.empty() && leftHost == hostExe))
+            MoveFileExW(targetDir.c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT); // fails if not empty
+
+        DWORD waitPid = gSetupUiPid ? gSetupUiPid : GetCurrentProcessId();
         auto psExe = fs::join(fs::join(fs::join(sysDir, L"WindowsPowerShell"), L"v1.0"), L"powershell.exe");
         wchar_t *parentEnv = GetEnvironmentStringsW();
-        auto cleanup = buildDeferredUninstallCleanup(psExe, waitPid, hostExe, legacyUninstall, targetDir, parentEnv);
+        auto cleanup = buildDeferredUninstallCleanup(psExe, waitPid, leftHost, leftLegacy, targetDir, parentEnv);
         if (parentEnv) FreeEnvironmentStringsW(parentEnv);
         STARTUPINFOW si{};
         si.cb = sizeof(si);
         PROCESS_INFORMATION pi{};
         if (CreateProcessW(psExe.c_str(), cleanup.commandLine.data(), nullptr, nullptr, FALSE,
-                           DETACHED_PROCESS | CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT,
-                           cleanup.environmentBlock.data(), nullptr, &si, &pi)) {
+                           kCleanupProcessFlags, cleanup.environmentBlock.data(), sysDir, &si, &pi)) {
             CloseHandle(pi.hThread);
             CloseHandle(pi.hProcess);
         }

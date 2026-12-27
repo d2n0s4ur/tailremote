@@ -1,12 +1,13 @@
 #include "DisplayModes.h"
 #include "SmallContainers.h"
+#include "SoloDisplay.h"
 #include "VirtualDisplay.h"
 #include <algorithm>
 #include <functional>
 
 namespace tv::modes {
 namespace {
-constexpr auto records = L"Software\\TailRemote\\TemporaryDisplayModes";
+constexpr auto records = L"Software\\PeerSeat\\TemporaryDisplayModes";
 struct Mode {
     DWORD width, height, hz, bits, orientation, flags;
     bool operator==(const Mode&) const = default;
@@ -78,6 +79,7 @@ void writeRow(MutJsonVal out, const Display& d) {
        .set("primary", d.primary)
        .set("isVirtual", isVirt)
        .set("canRestore", saved)
+       .set("only", isVirt && solo::active())
        .set("gpu", d.gpu)
        .set("hdr", d.hdr);
 }

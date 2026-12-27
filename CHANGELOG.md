@@ -1,7 +1,24 @@
 # Changelog
 
-All notable changes to TailRemote are documented in this file.
+All notable changes to PeerSeat are documented in this file. Versions up to v2.5.0 are TailRemote releases from before the fork.
 Each release section is the single source of truth for GitHub Release notes (extracted via `python3 scripts/extract-changelog.py <version>`).
+
+## Unreleased
+
+First version of PeerSeat, an unofficial fork of [TailRemote](https://github.com/LewisOrton/tailremote) v2.5.0.
+
+- New name, bundle ID, Windows service, settings folder, and packages. Settings from TailRemote are not carried over.
+- PeerSeat Viewer for Windows: devices opened from the PeerSeat window receive Win, Alt+Tab, and other system shortcuts. Tap Ctrl+Alt to use them on your own PC until you return to the viewer.
+- PeerSeat Viewer for macOS, included in PeerSeat.app: Command+Tab, Command+Space, Mission Control, and other system shortcuts go to the remote device once you allow it under Accessibility. Tap Control+Option to use them on your own Mac until you return to the viewer.
+- New **When connecting** setting under Display: keep the host's resolution, match your screen, or use a fixed size each time you connect.
+- New **Screen to use** setting for Windows hosts with Remote Unlock: work on a virtual display alone, with every window on it. The PC's monitors are off while you are connected and the old layout comes back afterwards.
+- The Windows installer installs over files an earlier PeerSeat left behind instead of refusing the folder.
+- Uninstalling on Windows removes the install folder right away. It used to leave `PeerSeat.exe` behind, and a later restart could delete a newly installed copy.
+- New **Lock remote PC** button under Stream for Windows hosts with Remote Unlock.
+- Optional password for connections over Tailscale. Set it in the PeerSeat window (macOS / Windows) or with `peerseat password set`; devices can stay signed in for 30 days, and changing it disconnects everyone. It is off until you set it.
+- Updates are only announced, with a link to the download page. Nothing is installed automatically, and remote viewers can no longer start an update.
+- Translations are served by the host instead of a CDN, so other languages also work without internet access.
+- macOS builds can be signed with a free self-signed certificate, which keeps permissions across updates.
 
 ## v2.5.0 (2026-12-25)
 

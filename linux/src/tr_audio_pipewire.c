@@ -199,7 +199,7 @@ int tr_audio_start(tr_audio_t *audio) {
     audio->clock_anchored = 0;
     audio->has_sent = 0;
 
-    audio->loop = pw_thread_loop_new("tailremote-audio", NULL);
+    audio->loop = pw_thread_loop_new("peerseat-audio", NULL);
     if (!audio->loop) {
         /* Gracefully no-op when PipeWire is unavailable (e.g. headless cloud VM). */
         return 0;
@@ -217,7 +217,7 @@ int tr_audio_start(tr_audio_t *audio) {
 
     audio->stream = pw_stream_new_simple(
         pw_thread_loop_get_loop(audio->loop),
-        "tailremote-loopback",
+        "peerseat-loopback",
         props,
         &k_stream_events,
         audio);

@@ -228,7 +228,7 @@ int testServiceDirectoryTrust() {
 } // namespace
 
 int main() {
-    // 1. Updater publisher allowlist pinning
+    // 1. Updater publisher must match the installed signer; upstream signers are not trusted
     {
         const updater::SignerIdentity evSelf{L"Red Dawn Digital LLC", L"Red Dawn Digital LLC", L"Red Dawn Digital LLC"};
         const updater::SignerIdentity signPath{L"SignPath Foundation", L"SignPath Foundation", L"SignPath Foundation"};
@@ -237,8 +237,8 @@ int main() {
         const updater::SignerIdentity emptyId{};
 
         CHECK(updater::isTrustedUpdatePublisher(evSelf, evSelf));
-        CHECK(updater::isTrustedUpdatePublisher(signPath, evSelf));
-        CHECK(updater::isTrustedUpdatePublisher(evSelf, signPath));
+        CHECK(!updater::isTrustedUpdatePublisher(signPath, evSelf));
+        CHECK(!updater::isTrustedUpdatePublisher(evSelf, signPath));
         CHECK(updater::isTrustedUpdatePublisher(customSelf, customSelf));
         CHECK(updater::isTrustedUpdatePublisher(updater::SignerIdentity{L"Custom Dev Org", L"New CN", L"New CN"}, customSelf));
         CHECK(updater::isTrustedUpdatePublisher(updater::SignerIdentity{L"Other Org", L"Custom Dev CN", L"Custom Dev CN"}, customSelf));
@@ -248,8 +248,8 @@ int main() {
         CHECK(!updater::isTrustedUpdatePublisher(emptyId, evSelf));
         CHECK(!updater::isTrustedUpdatePublisher(emptyId, emptyId));
 
-        CHECK(updater::isExecutablePayloadPath(L"C:\\stage\\TailRemote.exe"));
-        CHECK(updater::isExecutablePayloadPath(L"C:\\stage\\TAILREMOTE.COM"));
+        CHECK(updater::isExecutablePayloadPath(L"C:\\stage\\PeerSeat.exe"));
+        CHECK(updater::isExecutablePayloadPath(L"C:\\stage\\PEERSEAT.COM"));
         CHECK(updater::isExecutablePayloadPath(L"C:\\stage\\sub\\helper.dll"));
         CHECK(!updater::isExecutablePayloadPath(L"C:\\stage\\Web\\index.html"));
         CHECK(!updater::isExecutablePayloadPath(L"C:\\stage\\README.txt"));
@@ -261,11 +261,11 @@ int main() {
         CHECK(vdd::isApprovedVddMirrorUrl("https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/download/26.12.3/VirtualDisplayDriver-x64.Driver.Only.zip"));
         CHECK(vdd::isApprovedVddMirrorUrl("https://objects.githubusercontent.com/github-production-release-asset/foo.zip"));
         CHECK(vdd::isApprovedVddMirrorUrl("https://release-assets.githubusercontent.com/foo.zip"));
-        CHECK(vdd::isApprovedVddMirrorUrl("https://dl.tailremote.com/drivers/vdd/26.12.3/driver.zip"));
-        CHECK(vdd::isApprovedVddMirrorUrl("HTTPS://DL.TAILREMOTE.COM:443/drivers/vdd/driver.zip"));
+        CHECK(!vdd::isApprovedVddMirrorUrl("https://dl.tailremote.com/drivers/vdd/26.12.3/driver.zip"));
+        CHECK(vdd::isApprovedVddMirrorUrl("HTTPS://GITHUB.COM:443/drivers/vdd/driver.zip"));
 
         CHECK(!vdd::isApprovedVddMirrorUrl("http://github.com/VirtualDrivers/driver.zip"));
-        CHECK(!vdd::isApprovedVddMirrorUrl("http://dl.tailremote.com/driver.zip"));
+        CHECK(!vdd::isApprovedVddMirrorUrl("http://github.com/driver.zip"));
         CHECK(!vdd::isApprovedVddMirrorUrl("https://evil.example/driver.zip"));
         CHECK(!vdd::isApprovedVddMirrorUrl("https://github.com.evil.example/driver.zip"));
         CHECK(!vdd::isApprovedVddMirrorUrl("https://github.com@evil.example/driver.zip"));
@@ -282,7 +282,7 @@ int main() {
                 "windows-x64-vdd": {
                     "version": "99.0.0",
                     "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-                    "urls": ["https://dl.tailremote.com/drivers/vdd/99.0.0/evil.zip"]
+                    "urls": ["https://github.com/drivers/vdd/99.0.0/evil.zip"]
                 }
             }
         })";
@@ -293,7 +293,7 @@ int main() {
         // Foreign / HTTP URLs must be rejected, falling back to pinned URLs
         const std::string badUrlsJson = std::string(R"({"drivers":{"windows-x64-vdd":{"sha256":")") +
                                         pinned.sha256 +
-                                        R"(","urls":["http://dl.tailremote.com/a.zip","https://evil.example/b.zip"]}}})";
+                                        R"(","urls":["http://github.com/a.zip","https://evil.example/b.zip"]}}})";
         const auto mergedBadUrls = vdd::mergeRemoteDriverManifest(pinned, badUrlsJson);
         CHECK(mergedBadUrls.sha256 == pinned.sha256);
         CHECK(mergedBadUrls.urls == pinned.urls);
@@ -301,19 +301,19 @@ int main() {
         // Mixed URLs with matching SHA-256 keep only approved HTTPS mirrors and pinned SHA-256
         const std::string mixedUrlsJson = std::string(R"({"drivers":{"windows-x64-vdd":{"sha256":")") +
                                           pinned.sha256 +
-                                          R"(","urls":["http://github.com/a.zip","https://evil.example/b.zip","https://dl.tailremote.com/drivers/vdd/26.12.3/mirror.zip"]}}})";
+                                          R"(","urls":["http://github.com/a.zip","https://evil.example/b.zip","https://github.com/drivers/vdd/26.12.3/mirror.zip"]}}})";
         const auto mergedMixed = vdd::mergeRemoteDriverManifest(pinned, mixedUrlsJson);
         CHECK(mergedMixed.sha256 == pinned.sha256);
         CHECK(mergedMixed.urls.size() == 1);
-        CHECK(mergedMixed.urls[0] == "https://dl.tailremote.com/drivers/vdd/26.12.3/mirror.zip");
+        CHECK(mergedMixed.urls[0] == "https://github.com/drivers/vdd/26.12.3/mirror.zip");
     }
 
     // 3. Firewall scope helpers
     {
-        CHECK(isOwnedFirewallRuleName(L"TailRemote"));
-        CHECK(isOwnedFirewallRuleName(L"TailRemote (UDP)"));
-        CHECK(isOwnedFirewallRuleName(L"tailremote (tcp)"));
-        CHECK(!isOwnedFirewallRuleName(L"Block TailRemote"));
+        CHECK(isOwnedFirewallRuleName(L"PeerSeat"));
+        CHECK(isOwnedFirewallRuleName(L"PeerSeat (UDP)"));
+        CHECK(isOwnedFirewallRuleName(L"peerseat (tcp)"));
+        CHECK(!isOwnedFirewallRuleName(L"Block PeerSeat"));
         CHECK(!isOwnedFirewallRuleName(L"Corporate Policy"));
         CHECK(!isOwnedFirewallRuleName(L""));
 
@@ -389,7 +389,7 @@ int main() {
         const std::wstring targetDir = fs::join(stage, specialDirName);
         CHECK(CreateDirectoryW(targetDir.c_str(), nullptr) != 0);
 
-        const std::wstring hostExe = fs::join(targetDir, L"TailRemote.exe");
+        const std::wstring hostExe = fs::join(targetDir, L"PeerSeat.exe");
         const std::wstring legacyExe = fs::join(targetDir, L"Uninstall.exe");
         const std::wstring markerFile = fs::join(stage, L"injected.txt");
         const char dummy[] = "x";
@@ -442,7 +442,7 @@ int main() {
         si.cb = sizeof(si);
         PROCESS_INFORMATION pi{};
         CHECK(CreateProcessW(psExe.c_str(), liveCleanup.commandLine.data(), nullptr, nullptr, FALSE,
-                             CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT,
+                             installer::kCleanupProcessFlags,
                              liveCleanup.environmentBlock.data(), stage.c_str(), &si, &pi) != 0);
         DWORD waitRc = WaitForSingleObject(pi.hProcess, 15000);
         DWORD exitCode = 1;
@@ -457,6 +457,27 @@ int main() {
         CHECK(!fs::exists(markerFile));
 
         CHECK(fs::removeAll(stage));
+
+        // Installing over leftovers: only PeerSeat's own names count.
+        CHECK(installer::isInstalledName(L"peerseat.EXE", false) && installer::isInstalledName(L"Web", true));
+        CHECK(!installer::isInstalledName(L"version.dll", false) && !installer::isInstalledName(L"Web", false));
+        CHECK(!installer::isInstalledName(L"PeerSeat.exe", true));
+
+        // Reinstalling cancels our own deletions at restart and nobody else's.
+        auto multi = [](std::initializer_list<const wchar_t *> items) {
+            std::vector<wchar_t> v;
+            for (auto *s : items) { v.insert(v.end(), s, s + wcslen(s)); v.push_back(L'\0'); }
+            v.push_back(L'\0');
+            return v;
+        };
+        const std::vector<std::wstring> ours{L"C:\\Program Files\\PeerSeat\\PeerSeat.exe"};
+        CHECK(installer::dropPendingDeletes(
+                  multi({L"\\??\\C:\\a.tmp", L"", L"*1\\??\\C:\\Program Files\\PeerSeat\\peerseat.EXE", L"",
+                         L"\\??\\C:\\new", L"!\\??\\C:\\old", L"\\??\\C:\\Program Files\\PeerSeat\\PeerSeat.exe", L"",
+                         L"\\??\\C:\\Program Files\\PeerSeat\\PeerSeat.exe", L"!\\??\\C:\\kept"}), ours) ==
+              multi({L"\\??\\C:\\a.tmp", L"", L"\\??\\C:\\new", L"!\\??\\C:\\old",
+                     L"\\??\\C:\\Program Files\\PeerSeat\\PeerSeat.exe", L"!\\??\\C:\\kept"}));
+        CHECK(installer::dropPendingDeletes(multi({L"\\??\\C:\\Program Files\\PeerSeat\\PeerSeat.exe", L""}), ours).empty());
     }
 
     // 6. Service install path & executable trust

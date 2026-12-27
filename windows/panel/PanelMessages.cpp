@@ -350,6 +350,9 @@ LRESULT handlePanelAppMessage(HWND w, UINT msg, WPARAM a, LPARAM b) {
         refresh();
         return 0;
     }
+    case passwordDone:
+        if (window && IsWindow(w)) finishPasswordChange(a != 0);
+        return 0;
     case serviceDone: {
         serviceBusy = false;
         if (!window || !IsWindow(w))
@@ -359,7 +362,7 @@ LRESULT handlePanelAppMessage(HWND w, UINT msg, WPARAM a, LPARAM b) {
         if (err == 0) {
             wchar_t selfPath[MAX_PATH]{};
             GetModuleFileNameW(nullptr, selfPath, MAX_PATH);
-            auto hostExe = tv::fs::join(tv::fs::parentPath(selfPath), L"TailRemote.exe");
+            auto hostExe = tv::fs::join(tv::fs::parentPath(selfPath), L"PeerSeat.exe");
             if (tv::fs::exists(hostExe))
                 ShellExecuteW(nullptr, L"open", hostExe.c_str(), L"--tray", nullptr, SW_SHOWNORMAL);
         }

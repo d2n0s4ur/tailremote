@@ -352,7 +352,7 @@ def _check_web_dir(web_dir: str) -> int:
         print("Warning: node not found; skipping JS syntax verification", file=sys.stderr)
 
     # 1. Verify pure-Python minifier on every JS/CSS/HTML/JSON file in web_dir
-    with tempfile.TemporaryDirectory(prefix="tailremote-minify-check-") as td:
+    with tempfile.TemporaryDirectory(prefix="peerseat-minify-check-") as td:
         pure_dir = os.path.join(td, "pure")
         shutil.copytree(web_dir, pure_dir)
         js_count = 0
@@ -393,7 +393,7 @@ def _check_web_dir(web_dir: str) -> int:
         if rc != 0:
             return rc
 
-        # 3. Verify full pipeline (including esbuild bundling & i18n pack stripping)
+        # 3. Verify full pipeline (including esbuild bundling & i18n pack minification)
         full_dir = os.path.join(td, "full")
         export_dir = os.path.join(td, "i18n-out")
         shutil.copytree(web_dir, full_dir)
@@ -401,9 +401,11 @@ def _check_web_dir(web_dir: str) -> int:
         if rc != 0:
             return rc
         if os.path.isdir(os.path.join(web_dir, "i18n")):
-            assert not os.path.exists(os.path.join(full_dir, "i18n")), (
-                "Staged web bundle must not retain external i18n/ directory"
-            )
+            # The host serves the packs itself; nothing is fetched from a CDN.
+            for lang in EXTERNAL_I18N_LOCALES:
+                assert os.path.isfile(os.path.join(full_dir, "i18n", f"{lang}.json")), (
+                    f"Staged web bundle is missing i18n pack: {lang}.json"
+                )
             for lang in EXTERNAL_I18N_LOCALES:
                 assert os.path.isfile(os.path.join(export_dir, f"{lang}.json")), (
                     f"Missing exported i18n pack: {lang}.json"
@@ -571,9 +573,10 @@ def _minify_dir(web_dir: str, use_esbuild: bool = True, export_i18n_dir: str | N
         except (ValueError, json.JSONDecodeError) as exc:
             print(f"Error: {exc}", file=sys.stderr)
             return 1
+        shutil.rmtree(i18n_dir)
+        _export_i18n_packs(packs, i18n_dir)
         if export_i18n_dir:
             _export_i18n_packs(packs, export_i18n_dir)
-        shutil.rmtree(i18n_dir)
 
     bundled_js = False
     removed_js: set[str] = set()

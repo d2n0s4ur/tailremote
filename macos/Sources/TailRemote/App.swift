@@ -92,13 +92,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == AEKeyword(keyAELaunchedAsLogInItem)
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         statusItem.button?.image = Self.makeStatusBarIcon()
-        statusItem.button?.toolTip = "TailRemote"
+        statusItem.button?.toolTip = "PeerSeat"
         let menu = NSMenu()
         menu.delegate = self
         statusItem.menu = menu
 
         let resources = Bundle.main.resourceURL!.appendingPathComponent("Web")
         let transfer = host.transfer
+        let passwords = PasswordStore(url: PasswordStore.defaultURL)
+        host.passwords = passwords
         server = HostHTTPServer(
             webRoot: resources,
             port: serverPort,
@@ -123,7 +125,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     return (entry.url, entry.name)
                 }
             },
-            localKeyURL: localKeyURL
+            localKeyURL: localKeyURL,
+            passwords: passwords
         )
         host.onDirectConfigChanged = { [server] config, done in
             guard let server else { done(nil); return }
@@ -140,7 +143,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             do { try await server.run() }
             catch {
                 startupError = error.localizedDescription
-                NSLog("TailRemote HTTP: %@", error.localizedDescription)
+                NSLog("PeerSeat HTTP: %@", error.localizedDescription)
             }
         }
         let presentation = Task { @MainActor [weak self] in
@@ -181,7 +184,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if self.host.directConfig.enabled {
                     self.host.updateDirect(enabled: true) { [weak self] result in
                         if case .failure(let error) = result {
-                            NSLog("TailRemote Direct Network: %@", error.localizedDescription)
+                            NSLog("PeerSeat Direct Network: %@", error.localizedDescription)
                         } else {
                             self?.mainWindow?.model.refreshLocal()
                         }
@@ -211,7 +214,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     )
     private var wakeObserver: NSObjectProtocol?
     private var pathMonitor: NWPathMonitor?
-    private let pathMonitorQueue = DispatchQueue(label: "com.reddawn.tailremote.path-monitor", qos: .utility)
+    private let pathMonitorQueue = DispatchQueue(label: "io.github.d2n0s4ur.peerseat.path-monitor", qos: .utility)
     private var lastNetworkPathStatus: NWPath.Status?
 
     private func startTailnetObservers() {
@@ -299,7 +302,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             host.access = nil
             host.networkError = error.localizedDescription
             if logErrors {
-                NSLog("TailRemote Tailscale: %@", error.localizedDescription)
+                NSLog("PeerSeat Tailscale: %@", error.localizedDescription)
             }
         }
         mainWindow?.model.refreshLocal()
@@ -366,6 +369,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         menu.addItem(.separator())
         menu.addItem(withTitle: AppLanguage.t("menu.open"), action: #selector(openMainWindow), keyEquivalent: ",").target = self
+        menu.addItem(withTitle: "PeerSeat Viewer", action: #selector(openViewer), keyEquivalent: "").target = self
         if host.networkError != nil {
             menu.addItem(withTitle: AppLanguage.t("menu.connectTailscale"), action: #selector(connectAgain), keyEquivalent: "").target = self
         }
@@ -495,7 +499,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private static func matchesViewerTitle(_ title: String, prefixes: [String]) -> Bool {
         let lower = title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard lower.contains("tailremote") else { return false }
+        guard lower.contains("peerseat") || lower.contains("tailremote") else { return false }
         return prefixes.contains { lower.hasPrefix($0) }
     }
 
@@ -563,7 +567,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     private weak var hubModel: HubViewModel?
 
+    /// The viewer app inside this bundle. `address` nil just opens it.
+    private static func openViewerApp(_ address: URL?, completion: @escaping @MainActor (Bool) -> Void) {
+        let app = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/PeerSeat Viewer.app", isDirectory: true)
+        guard FileManager.default.fileExists(atPath: app.path) else {
+            completion(false)
+            return
+        }
+        let bundleID = "io.github.d2n0s4ur.peerseat.viewer"
+        // A running app gets no arguments, so it is told with a notification.
+        let isRunning = !NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty
+        let config = NSWorkspace.OpenConfiguration()
+        config.arguments = address.map { [$0.absoluteString] } ?? []
+        config.activates = true
+        NSWorkspace.shared.openApplication(at: app, configuration: config) { app, _ in
+            let opened = app != nil
+            DispatchQueue.main.async {
+                if opened, isRunning, let address {
+                    DistributedNotificationCenter.default().postNotificationName(
+                        Notification.Name(bundleID + ".open"), object: address.absoluteString,
+                        userInfo: nil, deliverImmediately: true
+                    )
+                }
+                completion(opened)
+            }
+        }
+    }
+
+    @objc private func openViewer() { Self.openViewerApp(nil) { _ in } }
+
     private func openViewerURL(
+        _ url: URL,
+        peerName: String,
+        completion: @escaping @MainActor ((opened: Bool, focusedExisting: Bool)) -> Void
+    ) {
+        Self.openViewerApp(url) { [weak self] opened in
+            if opened { completion((true, false)) } else { self?.openInBrowser(url, peerName: peerName, completion: completion) }
+        }
+    }
+
+    private func openInBrowser(
         _ url: URL,
         peerName: String,
         completion: @escaping @MainActor ((opened: Bool, focusedExisting: Bool)) -> Void
@@ -701,7 +744,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
             NSColor.black.setFill()
             NSColor.black.setStroke()
-            // Map official TailRemote icon geometry (combined bbox x:245.2..799, y:294.4..785)
+            // Map official PeerSeat icon geometry (combined bbox x:245.2..799, y:294.4..785)
             // cleanly into an 18x18pt monochrome menu bar template icon.
             let scale: CGFloat = 16.0 / 554.0
             let tx: CGFloat = 1.0 - 245.2 * scale
@@ -780,7 +823,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return true
         }
         image.isTemplate = true
-        image.accessibilityDescription = "TailRemote"
+        image.accessibilityDescription = "PeerSeat"
         return image
     }
 }

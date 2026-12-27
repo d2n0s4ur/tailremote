@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
-Name=TailRemote
+Name=PeerSeat
 Comment=Zero-client remote desktop over Tailscale
-Exec=/usr/bin/tailremote panel
-Icon=tailremote
-StartupWMClass=tailremote
+Exec=/usr/bin/peerseat panel
+Icon=peerseat
+StartupWMClass=peerseat
 Terminal=false
 Categories=Network;RemoteAccess;

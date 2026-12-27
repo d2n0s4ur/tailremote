@@ -1,3 +1,4 @@
+#include "Access.h"
 #include "Cli.h"
 #include "CliInternal.h"
 #include "DirectNetwork.h"
@@ -6,6 +7,7 @@
 #include "SettingsStore.h"
 #include "Tailnet.h"
 #include "WakeOnLAN.h"
+#include "updater/Updater.h"
 #include <windows.h>
 #include <shellapi.h>
 #include <winhttp.h>
@@ -79,33 +81,98 @@ HttpResult localApi(const wchar_t* method, const wchar_t* path, const std::strin
 
 void printHelp() {
     std::fputs(
-        "TailRemote - Remote desktop over Tailscale\n"
+        "PeerSeat - Remote desktop over Tailscale\n"
         "\n"
         "Usage:\n"
-        "  tailremote                         Open the TailRemote desktop window\n"
-        "  tailremote start [--headless]      Launch host in background and wait until ready\n"
-        "  tailremote stop                    Stop the running TailRemote host\n"
-        "  tailremote status                  Show host status, URL, displays, and online peers\n"
-        "  tailremote url                     Print this device's HTTPS remote desktop URL\n"
-        "  tailremote update                  Check for updates and install if available\n"
-        "  tailremote direct on [--port N]    Enable Direct Network (LAN / VPN) listener\n"
-        "  tailremote direct off              Disable Direct Network listener\n"
-        "  tailremote direct rotate-token     Generate a new Direct Network passcode\n"
-        "  tailremote display add [--width W] [--height H] [--hidpi]\n"
+        "  peerseat                         Open the PeerSeat desktop window\n"
+        "  peerseat start [--headless]      Launch host in background and wait until ready\n"
+        "  peerseat stop                    Stop the running PeerSeat host\n"
+        "  peerseat status                  Show host status, URL, displays, and online peers\n"
+        "  peerseat url                     Print this device's HTTPS remote desktop URL\n"
+        "  peerseat update                  Check for updates and install if available\n"
+        "  peerseat direct on [--port N]    Enable Direct Network (LAN / VPN) listener\n"
+        "  peerseat direct off              Disable Direct Network listener\n"
+        "  peerseat direct rotate-token     Generate a new Direct Network passcode\n"
+        "  peerseat password set|clear|status\n"
+        "                                     Password for devices connecting over Tailscale\n"
+        "  peerseat display add [--width W] [--height H] [--hidpi]\n"
         "                                     Create or resize the virtual display\n"
-        "  tailremote display remove          Remove the virtual display\n"
-        "  tailremote wake <peer|mac>         Send Wake-on-LAN packet to an offline peer or MAC\n"
-        "  tailremote --help                  Show this help message\n"
+        "  peerseat display remove          Remove the virtual display\n"
+        "  peerseat wake <peer|mac>         Send Wake-on-LAN packet to an offline peer or MAC\n"
+        "  peerseat --help                  Show this help message\n"
         "\n"
-        "Troubleshooting & agent guide: https://tailremote.com/SKILL.md\n",
+        "Troubleshooting & agent guide: https://github.com/d2n0s4ur/tailremote/blob/main/SKILL.md\n",
         stdout);
     std::fflush(stdout);
+}
+
+std::string takeUtf8Line(std::string line) {
+    if (line.starts_with("\xEF\xBB\xBF")) line.erase(0, 3);
+    if (const auto end = line.find_first_of("\r\n"); end != std::string::npos) line.resize(end);
+    return line;
+}
+
+// Without echo on a console; one line from a pipe or file otherwise. Never taken from the command line,
+// where other programs could see it.
+bool readPassword(const wchar_t* prompt, std::string& out, bool& console) {
+    HANDLE in = GetStdHandle(STD_INPUT_HANDLE);
+    const DWORD type = in && in != INVALID_HANDLE_VALUE ? GetFileType(in) : FILE_TYPE_UNKNOWN;
+    console = type != FILE_TYPE_PIPE && type != FILE_TYPE_DISK;
+    constexpr size_t kLimit = 2 * Access::kMaxPassword;
+    if (!console) {
+        std::string line;
+        char c = 0;
+        DWORD got = 0;
+        while (line.size() <= kLimit && ReadFile(in, &c, 1, &got, nullptr) && got == 1 && c != '\n') line.push_back(c);
+        out = takeUtf8Line(std::move(line));
+        return true;
+    }
+    in = CreateFileW(L"CONIN$", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                     OPEN_EXISTING, 0, nullptr);
+    if (in == INVALID_HANDLE_VALUE) return false;
+    HANDLE screen = CreateFileW(L"CONOUT$", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                                OPEN_EXISTING, 0, nullptr);
+    DWORD mode = 0, written = 0, got = 0;
+    wchar_t text[kLimit + 2]{};
+    // Without processed input Ctrl+C ends the line as a character, which no password may contain, instead of
+    // killing the process with the console's echo still off.
+    CONSOLE_READCONSOLE_CONTROL control{sizeof(control), 0, 1u << 3, 0};
+    const bool ok = GetConsoleMode(in, &mode) && SetConsoleMode(in, ENABLE_LINE_INPUT) &&
+                    WriteConsoleW(screen, prompt, DWORD(wcslen(prompt)), &written, nullptr) &&
+                    ReadConsoleW(in, text, DWORD(kLimit), &got, &control);
+    if (mode) SetConsoleMode(in, mode);
+    WriteConsoleW(screen, L"\r\n", 2, &written, nullptr);
+    if (screen != INVALID_HANDLE_VALUE) CloseHandle(screen);
+    CloseHandle(in);
+    if (ok) out = takeUtf8Line(utf8(std::wstring(text, got)));
+    SecureZeroMemory(text, sizeof(text));
+    return ok;
+}
+
+int applyPassword(const std::string* password) {
+    auto doc = MutJsonDoc::object();
+    if (password) doc.root().set("password", *password);
+    else doc.root().set("clear", true);
+    const auto res = localApi(L"POST", L"/api/password", doc.dump(), 15000);
+    if (res.status == 0 && isHostNotRunningError(res.winHttpError)) {
+        Access access;
+        access.open();
+        if (!(password ? access.set(*password) : access.clear())) return fail("Could not save the password.");
+    } else if (res.status != 200) {
+        const auto parsed = JsonDoc::parse(res.body);
+        const std::string err = parsed.isObject() ? parsed.root().str("error") : "";
+        return fail(err.empty() ? "Could not communicate with PeerSeat host." : err);
+    }
+    std::fputs(password ? "Password set. Every device must log in again.\n"
+                        : "Password removed. Any device on your tailnet can connect.\n", stdout);
+    std::fflush(stdout);
+    return 0;
 }
 
 int runUrl() {
     auto status = fetchStatus();
     if (!status) {
-        return fail("TailRemote is not running. Run `tailremote start` first.");
+        return fail("PeerSeat is not running. Run `peerseat start` first.");
     }
     auto url = status->root().str("url");
     if (url.empty()) {
@@ -121,11 +188,11 @@ int runUpdate() {
     auto checkRes = localApi(L"POST", L"/api/update/check", R"({"manual":true})", 15000);
     if (checkRes.status == 0) {
         if (isHostNotRunningError(checkRes.winHttpError)) {
-            return fail("TailRemote is not running. Run `tailremote start` first.");
+            return fail("PeerSeat is not running. Run `peerseat start` first.");
         }
         return fail(checkRes.winHttpError == ERROR_WINHTTP_TIMEOUT
-                        ? "Timed out waiting for TailRemote host to check for updates."
-                        : ("Could not communicate with TailRemote host (WinHTTP error " +
+                        ? "Timed out waiting for PeerSeat host to check for updates."
+                        : ("Could not communicate with PeerSeat host (WinHTTP error " +
                            std::to_string(checkRes.winHttpError) + ")."));
     }
     auto checkDoc = JsonDoc::parse(checkRes.body);
@@ -153,22 +220,8 @@ int runUpdate() {
         return 0;
     }
 
-    auto installRes = localApi(L"POST", L"/api/update/install", {}, 15000);
-    if (installRes.status == 0) {
-        if (isHostNotRunningError(installRes.winHttpError)) {
-            return fail("TailRemote is not running. Run `tailremote start` first.");
-        }
-        return fail(installRes.winHttpError == ERROR_WINHTTP_TIMEOUT
-                        ? "Timed out waiting for TailRemote host to start update."
-                        : ("Could not communicate with TailRemote host (WinHTTP error " +
-                           std::to_string(installRes.winHttpError) + ")."));
-    }
-    auto installDoc = JsonDoc::parse(installRes.body);
-    if (installRes.status != 200) {
-        std::string err = installDoc.isObject() ? installDoc.root().str("error") : "";
-        return fail(err.empty() ? "Could not start update." : err);
-    }
-    std::fprintf(stdout, "Updating %s -> %s...\n", current.c_str(), latest.c_str());
+    std::fprintf(stdout, "Update available: %s -> %s\nDownload: %ls\n", current.c_str(), latest.c_str(),
+                 updater::kReleasesUrl);
     std::fflush(stdout);
     return 0;
 }
@@ -192,7 +245,7 @@ std::optional<int> intFlag(const std::string& name, const std::vector<std::strin
 
 int runDirect(const std::vector<std::string>& args) {
     if (args.size() < 3) {
-        return fail("Usage: tailremote direct on [--port N] | off | rotate-token");
+        return fail("Usage: peerseat direct on [--port N] | off | rotate-token");
     }
     const std::string& action = args[2];
     auto payloadDoc = MutJsonDoc::object();
@@ -220,8 +273,8 @@ int runDirect(const std::vector<std::string>& args) {
     if (res.status == 0) {
         if (!isHostNotRunningError(res.winHttpError)) {
             return fail(res.winHttpError == ERROR_WINHTTP_TIMEOUT
-                            ? "Timed out waiting for TailRemote host to update Direct Network settings."
-                            : ("Could not communicate with TailRemote host (WinHTTP error " +
+                            ? "Timed out waiting for PeerSeat host to update Direct Network settings."
+                            : ("Could not communicate with PeerSeat host (WinHTTP error " +
                                std::to_string(res.winHttpError) + ")."));
         }
         DirectConfig cfg = loadDirectConfig();
@@ -240,7 +293,7 @@ int runDirect(const std::vector<std::string>& args) {
         if (!saveDirectConfig(cfg, &saveErr)) {
             return fail(saveErr.empty() ? "Could not save Direct Network settings." : saveErr);
         }
-        std::fprintf(stdout, "Direct:   %s (port %d; starts on next `tailremote start`)\n",
+        std::fprintf(stdout, "Direct:   %s (port %d; starts on next `peerseat start`)\n",
                      cfg.enabled ? "enabled" : "disabled", cfg.port);
         if (cfg.enabled && !cfg.token.empty()) {
             auto ifaces = listDirectInterfaces();
@@ -276,13 +329,13 @@ int runDirect(const std::vector<std::string>& args) {
 
 int runDisplay(const std::vector<std::string>& args) {
     if (args.size() < 3) {
-        return fail("Usage: tailremote display <add|remove> [--width W] [--height H] [--hidpi]");
+        return fail("Usage: peerseat display <add|remove> [--width W] [--height H] [--hidpi]");
     }
     const auto& action = args[2];
     if (action == "remove") {
         auto res = localApi(L"DELETE", L"/api/displays/virtual", {}, 15000);
         if (res.status == 0) {
-            return fail("TailRemote is not running. Run `tailremote start` first.");
+            return fail("PeerSeat is not running. Run `peerseat start` first.");
         }
         auto parsed = JsonDoc::parse(res.body);
         if (res.status != 200) {
@@ -317,7 +370,7 @@ int runDisplay(const std::vector<std::string>& args) {
     payloadDoc.root().set("width", width).set("height", height).set("hiDPI", hiDPI);
     auto res = localApi(L"POST", L"/api/displays", payloadDoc.dump(), 15000);
     if (res.status == 0) {
-        return fail("TailRemote is not running. Run `tailremote start` first.");
+        return fail("PeerSeat is not running. Run `peerseat start` first.");
     }
     auto parsed = JsonDoc::parse(res.body);
     if (res.status != 200 || !parsed.isObject()) {
@@ -340,7 +393,7 @@ int runWake(const std::vector<std::string>& args) {
             if (i + 1 >= args.size()) return fail("Missing IPv4 address after --broadcast.");
             broadcastOverride = args[++i];
         } else if (arg == "--help" || arg == "-h") {
-            std::fputs("Usage: tailremote wake <peer|mac> [--broadcast <ip>]\n", stdout);
+            std::fputs("Usage: peerseat wake <peer|mac> [--broadcast <ip>]\n", stdout);
             std::fflush(stdout);
             return 0;
         } else if (!arg.empty() && arg[0] == '-') {
@@ -352,7 +405,7 @@ int runWake(const std::vector<std::string>& args) {
         }
     }
     if (target.empty()) {
-        return fail("Usage: tailremote wake <peer|mac> [--broadcast <ip>]");
+        return fail("Usage: peerseat wake <peer|mac> [--broadcast <ip>]");
     }
     if (!broadcastOverride.empty() && !wol::isValidBroadcastIPv4(broadcastOverride)) {
         return fail("Invalid broadcast IPv4 address: " + broadcastOverride);
@@ -372,7 +425,7 @@ int runWake(const std::vector<std::string>& args) {
             return 0;
         }
         return fail("No cached MAC address found for '" + target +
-                    "'. Run `tailremote status` while the peer is online first, or pass a MAC address (XX:XX:XX:XX:XX:XX).");
+                    "'. Run `peerseat status` while the peer is online first, or pass a MAC address (XX:XX:XX:XX:XX:XX).");
     }
 
     std::vector<TailnetPeer> onlinePeers;
@@ -434,8 +487,28 @@ bool isCliCommand(const std::vector<std::string>& args) {
     if (args.size() < 2) return false;
     const auto& cmd = args[1];
     return cmd == "start" || cmd == "stop" || cmd == "url" || cmd == "status" ||
-           cmd == "update" || cmd == "direct" || cmd == "display" || cmd == "wake" ||
+           cmd == "update" || cmd == "direct" || cmd == "password" || cmd == "display" || cmd == "wake" ||
            cmd == "help" || cmd == "--help" || cmd == "-h";
+}
+
+int cli::runPassword(const std::vector<std::string>& args) {
+    const std::string action = args.size() == 3 ? args[2] : std::string{};
+    if (action == "clear") return applyPassword(nullptr);
+    if (action == "status") {
+        Access access;
+        access.open();
+        std::fputs(access.required() ? "Password: set\n" : "Password: not set\n", stdout);
+        std::fflush(stdout);
+        return 0;
+    }
+    if (action != "set") return fail("Usage: peerseat password set | clear | status");
+    std::string first, second;
+    bool console = false;
+    if (!readPassword(L"New password (at least 8 characters): ", first, console) || !Access::passwordValid(first))
+        return fail("Use a password of at least 8 characters.");
+    if (console && (!readPassword(L"Repeat password: ", second, console) || first != second))
+        return fail("The passwords do not match.");
+    return applyPassword(&first);
 }
 
 int runCli(const std::vector<std::string>& args, bool attachConsole) {
@@ -456,6 +529,7 @@ int runCli(const std::vector<std::string>& args, bool attachConsole) {
     if (cmd == "status") return cli::runStatus();
     if (cmd == "update") return runUpdate();
     if (cmd == "direct") return runDirect(args);
+    if (cmd == "password") return cli::runPassword(args);
     if (cmd == "display") return runDisplay(args);
     if (cmd == "wake") return runWake(args);
     printHelp();

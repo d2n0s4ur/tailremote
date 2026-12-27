@@ -175,7 +175,7 @@ final class DirectNetworkAdvertiser: NSObject, NetServiceDelegate, @unchecked Se
             }
             self.lock.unlock()
         }
-        worker.name = "TailRemote.DirectBonjour"
+        worker.name = "PeerSeat.DirectBonjour"
 
         lock.lock()
         let shouldStart = (generation == workerGeneration)
@@ -227,6 +227,6 @@ final class DirectNetworkAdvertiser: NSObject, NetServiceDelegate, @unchecked Se
     }
 
     func netService(_ sender: NetService, didNotPublish errorDict: [String: NSNumber]) {
-        NSLog("TailRemote Bonjour: failed to publish %@", errorDict.description)
+        NSLog("PeerSeat Bonjour: failed to publish %@", errorDict.description)
     }
 }

@@ -69,7 +69,7 @@ enum class Key {
     UpdateCheckMenu,
     UpdateAvailableTitle,
     UpdateUpToDateTitle,
-    UpdateUpToDateBodyFmt, // "You're up to date! TailRemote {version} is the latest version."
+    UpdateUpToDateBodyFmt, // "You're up to date! PeerSeat {version} is the latest version."
     UpdateDownloading,
     UpdateVerifying,
     UpdateInstalling,
@@ -125,6 +125,20 @@ enum class Key {
     TimeMinAgoFmt,
     TimeHourAgoFmt,
     TimeDayAgoFmt,
+
+    // Connection password
+    PasswordSetBtn,
+    PasswordOnBtn,
+    PasswordOffTooltip,
+    PasswordTitle,
+    PasswordHint,
+    PasswordChangeHint,
+    PasswordSaveBtn,
+    PasswordRemoveBtn,
+    PasswordTooShort,
+    PasswordFailed,
+
+    HintPortInUse, // "{app}"
 
     // English-only technical errors (non-English tables omit these and fall back to kEn)
     DirectStatusNoInterface,

@@ -98,10 +98,15 @@ static bool is_desktop_peer_os(const char *os) {
            strcasecmp(os, "linux") == 0;
 }
 
+static void send_auth_revoked(tailhttp_conn_t *conn, bool is_direct_req) {
+    if (is_direct_req) tailhttp_send_error(conn, 401, "Direct Network token revoked", NULL, false);
+    else tailhttp_send_error(conn, 401, "The password for this device changed.", "password-required", true);
+}
+
 void tr_host_handle_offer(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp_req_t *req,
-                          bool is_direct_req, uint64_t offer_direct_gen) {
+                          bool is_direct_req, uint64_t offer_auth_gen) {
     if (!is_direct_req && !host->cfg.allow_local_offer && tr_host_is_local_request(host, req, is_direct_req)) {
-        tailhttp_send_error(conn, 403, "Open TailRemote from another tailnet device", NULL, false);
+        tailhttp_send_error(conn, 403, "Open PeerSeat from another tailnet device", NULL, false);
         return;
     }
     pthread_mutex_lock(&host->mu);
@@ -189,17 +194,17 @@ void tr_host_handle_offer(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp
 
     bool has_slot = false;
     bool is_stopping = false;
-    bool direct_revoked = false;
+    bool auth_revoked = false;
     uint64_t offer_id = 0;
     pthread_mutex_lock(&host->vdisp_mu);
     pthread_mutex_lock(&host->mu);
     is_stopping = host->stopping;
-    if (is_direct_req &&
-        ((!host->cfg.direct_mode && !host->direct_http) ||
-         host->direct_auth_gen != offer_direct_gen)) {
-        direct_revoked = true;
+    if (is_direct_req ? ((!host->cfg.direct_mode && !host->direct_http) ||
+                         host->direct_auth_gen != offer_auth_gen)
+                      : tr_access_generation(host->access) != offer_auth_gen) {
+        auth_revoked = true;
     }
-    if (!is_stopping && !direct_revoked) {
+    if (!is_stopping && !auth_revoked) {
         int sess_slot = -1;
         int pend_slot = -1;
         bool replaceable = false;
@@ -228,10 +233,10 @@ void tr_host_handle_offer(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp
     pthread_mutex_unlock(&host->mu);
     pthread_mutex_unlock(&host->vdisp_mu);
 
-    if (is_stopping || direct_revoked || !has_slot) {
+    if (is_stopping || auth_revoked || !has_slot) {
         tr_json_free(body);
-        if (direct_revoked) {
-            tailhttp_send_error(conn, 401, "Direct Network token revoked", NULL, false);
+        if (auth_revoked) {
+            send_auth_revoked(conn, is_direct_req);
         } else {
             tailhttp_send_error(conn, is_stopping ? 503 : 429,
                                 is_stopping ? "Host shutting down" : "Host session limit reached",
@@ -418,7 +423,7 @@ void tr_host_handle_offer(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp
     bool stopping_now = false;
     bool offer_invalidated = false;
     bool offer_replaced = false;
-    direct_revoked = false;
+    auth_revoked = false;
     bool need_wake = false;
     tr_session_t *displaced[TR_MAX_SESSIONS];
     int displaced_count = 0;
@@ -426,12 +431,12 @@ void tr_host_handle_offer(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp
     stopping_now = host->stopping;
     session_locked = host->session_locked;
     release_pending_offer_locked(host, offer_id, &offer_invalidated, &offer_replaced);
-    if (is_direct_req &&
-        ((!host->cfg.direct_mode && !host->direct_http) ||
-         host->direct_auth_gen != offer_direct_gen)) {
-        direct_revoked = true;
+    if (is_direct_req ? ((!host->cfg.direct_mode && !host->direct_http) ||
+                         host->direct_auth_gen != offer_auth_gen)
+                      : tr_access_generation(host->access) != offer_auth_gen) {
+        auth_revoked = true;
     }
-    if (!stopping_now && !session_locked && !direct_revoked && !offer_invalidated && !offer_replaced) {
+    if (!stopping_now && !session_locked && !auth_revoked && !offer_invalidated && !offer_replaced) {
         if (s->client_id[0]) {
             for (int i = 0; i < TR_MAX_SESSIONS; ++i) {
                 tr_session_t *existing = host->sessions[i];
@@ -478,8 +483,8 @@ void tr_host_handle_offer(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp
 
     if (!published) {
         tr_host_teardown_session_resources(s);
-        if (direct_revoked) {
-            tailhttp_send_error(conn, 401, "Direct Network token revoked", NULL, false);
+        if (auth_revoked) {
+            send_auth_revoked(conn, is_direct_req);
         } else if (session_locked) {
             tailhttp_send_error(conn, 409, "The host is locked. Unlock it on the host, then reconnect.",
                                 "session-locked", false);

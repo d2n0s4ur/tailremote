@@ -236,6 +236,10 @@ final class HubViewController: NSViewController {
 
     private func bindCallbacks() {
         tailscaleCard.onCopyLink = { [weak self] in self?.model.copyURL() }
+        tailscaleCard.onSetPassword = { [weak self] password, done in
+            guard let self else { done(false); return }
+            self.model.setPassword(password, completion: done)
+        }
         tailscaleCard.onCopyErrorForAI = { [weak self] in self?.model.copyTroubleshootingForAI(.tailscale) }
 
         directCard.onToggleEnabled = { [weak self] in self?.model.setDirectEnabled($0) }
@@ -565,12 +569,7 @@ final class HubViewController: NSViewController {
     }
 
     private func troubleshootingURL() -> URL {
-        let map = [
-            "zh-Hans": "/zh", "zh-Hant": "/zh-tw", "ja": "/ja", "ko": "/ko",
-            "de": "/de", "fr": "/fr", "es": "/es", "pt": "/pt"
-        ]
-        let prefix = map[AppLanguage.shared.resolvedCode] ?? ""
-        return URL(string: "https://tailremote.com\(prefix)/docs#troubleshooting")!
+        URL(string: "https://github.com/d2n0s4ur/tailremote/blob/main/SKILL.md")!
     }
 
     @objc private func toggleRemoteUnlock(_ sender: NSButton) {

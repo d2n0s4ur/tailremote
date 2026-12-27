@@ -332,9 +332,9 @@ static uint64_t run_update_check(tr_host_t *host, uint64_t now) {
     if (notify_ver[0]) {
         char body[192];
         snprintf(body, sizeof(body),
-                 "TailRemote v%s is available. Click Update in the TailRemote panel to upgrade.",
+                 "PeerSeat v%s is available. Click Update in the PeerSeat panel to upgrade.",
                  notify_ver);
-        (void)tr_omarchy_notify("TailRemote update available", body);
+        (void)tr_omarchy_notify("PeerSeat update available", body);
     }
     return now + 6ULL * 3600ULL * 1000ULL;
 }
@@ -384,31 +384,12 @@ static void *reaper_thread_main(void *arg) {
         }
         pthread_mutex_lock(&host->mu);
         bool refresh_update = host->update_refresh_requested;
-        bool install_update = host->update_install_requested;
         host->update_refresh_requested = false;
-        host->update_install_requested = false;
-        bool stale_install = !host->update_checked_ms || now - host->update_checked_ms >= 60000ULL;
         pthread_mutex_unlock(&host->mu);
-        if (now >= next_update_check_ms || refresh_update || (install_update && stale_install)) {
+        if (now >= next_update_check_ms || refresh_update) {
             next_update_check_ms = run_update_check(host, tr_host_now_ms());
         }
 
-        if (install_update) {
-            pthread_mutex_lock(&host->mu);
-            tr_update_info_t upd = host->update;
-            pthread_mutex_unlock(&host->mu);
-            bool launched = upd.available && tr_update_launch_terminal(upd.latest, upd.pkg_url, upd.sha256);
-            const char *err = launched
-                ? ""
-                : (tr_update_platform_key()
-                       ? "Could not open a terminal on the host."
-                       : "Automatic updates are not available on this system. Download the latest release from GitHub.");
-            pthread_mutex_lock(&host->mu);
-            host->update_launching = false;
-            snprintf(host->update_error, sizeof(host->update_error), "%s", err);
-            if (launched) host->update_launch_ms = tr_host_now_ms();
-            pthread_mutex_unlock(&host->mu);
-        }
         pthread_mutex_lock(&host->reaper_mu);
     }
     pthread_mutex_unlock(&host->reaper_mu);
@@ -434,6 +415,12 @@ tr_host_t *tr_host_create(const tr_host_config_t *cfg) {
         snprintf(host->hostname, sizeof(host->hostname), "linux-host");
     }
     host->device_type = detect_device_type();
+    host->access = tr_access_open(NULL);
+    if (!host->access) {
+        fprintf(stderr, "Could not read the connection password settings.\n");
+        free(host);
+        return NULL;
+    }
 
     host->direct_port = TR_DIRECT_DEFAULT_PORT;
     if (!cfg->direct_mode) {
@@ -577,7 +564,7 @@ int tr_host_start(tr_host_t *host) {
 
     char note[384];
     snprintf(note, sizeof(note), "Listening at %s", host->url);
-    tr_omarchy_notify("TailRemote ready", note);
+    tr_omarchy_notify("PeerSeat ready", note);
     return 0;
 }
 
@@ -664,6 +651,7 @@ void tr_host_destroy(tr_host_t *host) {
     pthread_mutex_destroy(&host->direct_ctrl_mu);
     pthread_mutex_destroy(&host->mu);
     tr_ts_status_free(&host->ts);
+    tr_access_free(host->access);
     free(host);
 }
 

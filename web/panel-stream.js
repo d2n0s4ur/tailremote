@@ -97,13 +97,15 @@ export function renderStreamPanel({
     },
   );
   if (getHost()?.platform === 'windows') {
-    const cadBtn = el('button', t('panel.sendCad'), 'panelActionBtn');
-    cadBtn.type = 'button';
-    cadBtn.onclick = () => {
-      input?.sendSas?.();
-      closePanel();
-    };
-    content.append(cadBtn);
+    for (const [label, action] of [['panel.sendCad', 'sendSas'], ['panel.lockHost', 'lockHost']]) {
+      const button = el('button', t(label), 'panelActionBtn');
+      button.type = 'button';
+      button.onclick = () => {
+        input?.[action]?.();
+        closePanel();
+      };
+      content.append(button);
+    }
   }
   const details = el('details');
   const summary = el('summary', t('panel.advanced'));

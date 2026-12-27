@@ -310,6 +310,116 @@ final class PortEditorViewController: NSViewController {
     }
 }
 
+// MARK: - Password Popover
+
+/// The app has no Edit menu, so the usual shortcuts are handled here.
+private final class PasswordField: NSSecureTextField {
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command, currentEditor() != nil {
+            switch event.charactersIgnoringModifiers {
+            case "v": return NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: self)
+            case "a": return NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: self)
+            default: break
+            }
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+}
+
+final class PasswordEditorViewController: NSViewController {
+    private let isSet: Bool
+    private let onSubmit: (String?, @escaping @MainActor (Bool) -> Void) -> Void
+    private let onDismiss: () -> Void
+
+    private let field = PasswordField()
+    private let saveButton = ModernButton(variant: .primary, compact: true)
+    private let removeButton = ModernButton(variant: .secondary, compact: true)
+    private let footnoteLabel = HubTheme.makeLabel("", size: 11, color: .secondaryLabelColor, singleLine: false)
+    private var isSaving = false
+
+    init(
+        isSet: Bool,
+        onSubmit: @escaping (String?, @escaping @MainActor (Bool) -> Void) -> Void,
+        onDismiss: @escaping () -> Void
+    ) {
+        self.isSet = isSet
+        self.onSubmit = onSubmit
+        self.onDismiss = onDismiss
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required convenience init?(coder: NSCoder) { fatalError() }
+
+    override func loadView() {
+        let lang = AppLanguage.shared
+        let container = NSView()
+        container.translatesAutoresizingMaskIntoConstraints = false
+
+        let titleLabel = HubTheme.makeLabel(lang.t("password.title"), size: 12.5, weight: .semibold)
+        field.translatesAutoresizingMaskIntoConstraints = false
+        field.bezelStyle = .roundedBezel
+        field.setAccessibilityLabel(lang.t("password.title"))
+        field.target = self
+        field.action = #selector(saveAction(_:))
+        (field.cell as? NSTextFieldCell)?.sendsActionOnEndEditing = false
+        field.pinSize(width: 232)
+
+        footnoteLabel.stringValue = lang.t(isSet ? "password.changeHint" : "password.hint")
+        footnoteLabel.preferredMaxLayoutWidth = 232
+
+        saveButton.configure(title: lang.t("password.save"))
+        saveButton.onClick = { [weak self] in self?.save() }
+        removeButton.configure(title: lang.t("password.remove"))
+        removeButton.onClick = { [weak self] in self?.submit(nil) }
+        removeButton.isHidden = !isSet
+        let buttons = HubTheme.makeStack([saveButton, removeButton], orientation: .horizontal, alignment: .centerY, spacing: 8)
+
+        let stack = HubTheme.makeStack([titleLabel, field, footnoteLabel, buttons], orientation: .vertical, alignment: .leading, spacing: 10)
+        container.addSubview(stack)
+        container.pinSize(width: 260)
+        stack.pinEdges(to: container, inset: 14)
+        self.view = container
+    }
+
+    @objc private func saveAction(_ sender: Any?) { save() }
+
+    private func save() {
+        let password = field.stringValue
+        guard PasswordStore.isValid(password) else {
+            showError("password.tooShort")
+            return
+        }
+        submit(password)
+    }
+
+    private func submit(_ password: String?) {
+        guard !isSaving else { return }
+        setSaving(true)
+        onSubmit(password) { [weak self] saved in
+            guard let self else { return }
+            self.setSaving(false)
+            if saved {
+                self.field.stringValue = ""
+                self.onDismiss()
+            } else {
+                self.showError("password.failed")
+            }
+        }
+    }
+
+    private func setSaving(_ saving: Bool) {
+        isSaving = saving
+        field.isEnabled = !saving
+        saveButton.isEnabled = !saving
+        removeButton.isEnabled = !saving
+    }
+
+    private func showError(_ key: String) {
+        footnoteLabel.stringValue = AppLanguage.shared.t(key)
+        footnoteLabel.textColor = .systemOrange
+    }
+}
+
 // MARK: - Tailscale Share Card
 
 @MainActor
@@ -329,6 +439,11 @@ final class TailscaleShareCard {
     private let tailscaleActionButton = ModernButton(variant: .secondary, compact: true)
     private let aiCopyButton = ModernButton(variant: .secondary, compact: true, title: AppLanguage.shared.t("ai.copy"))
     private let copyButton = ModernButton(variant: .primary, compact: false)
+    private let passwordButton = ModernButton(variant: .secondary, compact: true)
+    private let buttonRow = HubTheme.makeStack(orientation: .horizontal, alignment: .centerY, spacing: 8)
+    var onSetPassword: ((String?, @escaping @MainActor (Bool) -> Void) -> Void)?
+    private var passwordSet = false
+    private var passwordPopover: NSPopover?
     private var qrBadge = QRCodeBadge()
 
     init() {
@@ -348,7 +463,10 @@ final class TailscaleShareCard {
 
         aiCopyButton.isHidden = true
 
-        let leftStack = HubTheme.makeStack([headerRow, tailscaleActionButton, aiCopyButton, copyButton], orientation: .vertical, alignment: .leading, spacing: 12)
+        passwordButton.onClick = { [weak self] in self?.togglePasswordPopover() }
+        buttonRow.addArrangedSubview(copyButton)
+        buttonRow.addArrangedSubview(passwordButton)
+        let leftStack = HubTheme.makeStack([headerRow, tailscaleActionButton, aiCopyButton, buttonRow], orientation: .vertical, alignment: .leading, spacing: 12)
         let spacer = HubTheme.makeSpacer(minWidth: 8, priority: .init(1))
         let mainRow = HubTheme.makeStack([leftStack, spacer, qrBadge.view], orientation: .horizontal, alignment: .centerY, spacing: 14)
         view.addSubview(mainRow)
@@ -398,11 +516,37 @@ final class TailscaleShareCard {
         }
 
         let hasURL = state.remoteURL != nil
-        copyButton.isHidden = !hasURL
+        buttonRow.isHidden = !hasURL
         if hasURL {
             configureShareCopyButton(copyButton, copied: state.copied, lang: lang)
         }
+        passwordSet = state.passwordSet
+        // Open lock until a password is set: without one, the whole tailnet can connect.
+        passwordButton.configure(
+            title: lang.t(state.passwordSet ? "password.on" : "password.set"),
+            leadingSymbol: state.passwordSet ? "lock.fill" : "lock.open"
+        )
+        passwordButton.toolTip = lang.t(state.passwordSet ? "password.changeHint" : "password.offHelp")
         qrBadge.update(url: state.remoteURL)
+    }
+
+    func togglePasswordPopover() {
+        if let popover = passwordPopover, popover.isShown {
+            popover.close()
+            return
+        }
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.contentViewController = PasswordEditorViewController(
+            isSet: passwordSet,
+            onSubmit: { [weak self] password, done in
+                guard let handler = self?.onSetPassword else { done(false); return }
+                handler(password, done)
+            },
+            onDismiss: { [weak popover] in popover?.close() }
+        )
+        popover.show(relativeTo: passwordButton.bounds, of: passwordButton, preferredEdge: .maxY)
+        passwordPopover = popover
     }
 }
 

@@ -286,7 +286,7 @@ static int upload_keymap(struct tr_input *in, const char *src, size_t size) {
     if (!in || !in->vkbd) {
         return -1;
     }
-    int fd = memfd_create("tailremote-xkb-keymap", MFD_CLOEXEC);
+    int fd = memfd_create("peerseat-xkb-keymap", MFD_CLOEXEC);
     if (fd < 0) {
         return -1;
     }

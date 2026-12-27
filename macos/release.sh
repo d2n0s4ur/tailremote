@@ -7,29 +7,43 @@ fail() {
     exit 1
 }
 
-if [[ -z "${NOTARY_PROFILE:-}" ]]; then
-    fail "NOTARY_PROFILE is required for official macOS releases. Store credentials with 'xcrun notarytool store-credentials <profile> --apple-id <email> --team-id <TEAM_ID> --password <app-specific-password>' and pass NOTARY_PROFILE=<profile>."
-fi
+# SELF_SIGNED=1 signs with the certificate from create-signing-cert.sh and skips Apple notarization.
+# People who download such a build must allow it once in System Settings > Privacy & Security.
+self_signed=${SELF_SIGNED:-0}
 
-identities=$(security find-identity -v -p codesigning 2>&1) || fail "failed to query codesigning identities from keychain"
-
-if [[ -z "${SIGN_IDENTITY:-}" ]]; then
-    if [[ -n "${APPLE_TEAM_ID:-}" ]]; then
-        SIGN_IDENTITY=$(awk -F'"' -v tid="(${APPLE_TEAM_ID})" '$2 ~ /^Developer ID Application:/ && index($2, tid) == length($2) - length(tid) + 1 {print $2; exit}' <<<"$identities")
-    else
-        SIGN_IDENTITY=$(awk -F'"' '$2 ~ /^Developer ID Application:/ {print $2; exit}' <<<"$identities")
+if [[ "$self_signed" == "1" ]]; then
+    SIGN_IDENTITY=${SIGN_IDENTITY:-PeerSeat Self-Signed}
+    [[ "$SIGN_IDENTITY" != "-" ]] || fail "SELF_SIGNED=1 needs a certificate, not an ad-hoc signature"
+    security find-certificate -c "$SIGN_IDENTITY" >/dev/null 2>&1 || fail "'${SIGN_IDENTITY}' was not found in the keychain. Run ./create-signing-cert.sh first."
+    HARDENED_RUNTIME=0
+    dmg_timestamp=--timestamp=none
+else
+    if [[ -z "${NOTARY_PROFILE:-}" ]]; then
+        fail "NOTARY_PROFILE is required for notarized macOS releases (without an Apple Developer ID, use SELF_SIGNED=1). Store credentials with 'xcrun notarytool store-credentials <profile> --apple-id <email> --team-id <TEAM_ID> --password <app-specific-password>' and pass NOTARY_PROFILE=<profile>."
     fi
-fi
 
-[[ -n "${SIGN_IDENTITY:-}" ]] || fail "no matching 'Developer ID Application' certificate found in keychain${APPLE_TEAM_ID:+ for team ${APPLE_TEAM_ID}}"
-[[ "$SIGN_IDENTITY" == "Developer ID Application:"* ]] || fail "SIGN_IDENTITY must be a 'Developer ID Application:' identity (got: ${SIGN_IDENTITY})"
-if [[ -n "${APPLE_TEAM_ID:-}" && "$SIGN_IDENTITY" != *"(${APPLE_TEAM_ID})" ]]; then
-    fail "SIGN_IDENTITY '${SIGN_IDENTITY}' does not match APPLE_TEAM_ID '${APPLE_TEAM_ID}'"
+    identities=$(security find-identity -v -p codesigning 2>&1) || fail "failed to query codesigning identities from keychain"
+
+    if [[ -z "${SIGN_IDENTITY:-}" ]]; then
+        if [[ -n "${APPLE_TEAM_ID:-}" ]]; then
+            SIGN_IDENTITY=$(awk -F'"' -v tid="(${APPLE_TEAM_ID})" '$2 ~ /^Developer ID Application:/ && index($2, tid) == length($2) - length(tid) + 1 {print $2; exit}' <<<"$identities")
+        else
+            SIGN_IDENTITY=$(awk -F'"' '$2 ~ /^Developer ID Application:/ {print $2; exit}' <<<"$identities")
+        fi
+    fi
+
+    [[ -n "${SIGN_IDENTITY:-}" ]] || fail "no matching 'Developer ID Application' certificate found in keychain${APPLE_TEAM_ID:+ for team ${APPLE_TEAM_ID}}"
+    [[ "$SIGN_IDENTITY" == "Developer ID Application:"* ]] || fail "SIGN_IDENTITY must be a 'Developer ID Application:' identity (got: ${SIGN_IDENTITY})"
+    if [[ -n "${APPLE_TEAM_ID:-}" && "$SIGN_IDENTITY" != *"(${APPLE_TEAM_ID})" ]]; then
+        fail "SIGN_IDENTITY '${SIGN_IDENTITY}' does not match APPLE_TEAM_ID '${APPLE_TEAM_ID}'"
+    fi
+    grep -Fq -- "\"${SIGN_IDENTITY}\"" <<<"$identities" || fail "SIGN_IDENTITY '${SIGN_IDENTITY}' was not found in valid codesigning identities"
+    HARDENED_RUNTIME=1
+    dmg_timestamp=--timestamp
 fi
-grep -Fq -- "\"${SIGN_IDENTITY}\"" <<<"$identities" || fail "SIGN_IDENTITY '${SIGN_IDENTITY}' was not found in valid codesigning identities"
 
 export SIGN_IDENTITY
-export HARDENED_RUNTIME=1
+export HARDENED_RUNTIME
 
 arch=${ARCH:-$(uname -m)}
 version=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Packaging/Info.plist)
@@ -38,8 +52,8 @@ mkdir -p "$dist"
 
 ../tailrtc/scripts/build_mbedtls_min.sh
 TAILREMOTE_UI_TEST=0 ./build.sh
-app="$PWD/.build/TailRemote.app"
-base="TailRemote-${version}-${arch}"
+app="$PWD/.build/PeerSeat.app"
+base="PeerSeat-${version}-${arch}"
 zip_path="$dist/${base}.zip"
 tar_xz_path="$dist/${base}.tar.xz"
 dmg_path="$dist/${base}.dmg"
@@ -59,6 +73,10 @@ verify_codesign_metadata() {
     local require_runtime="$2"
     local meta
     meta=$(codesign -dv --verbose=2 "$target" 2>&1) || fail "codesign metadata inspection failed for $target"
+    if [[ "$self_signed" == "1" ]]; then
+        grep -Fxq "Authority=${SIGN_IDENTITY}" <<<"$meta" || fail "$target is not signed with ${SIGN_IDENTITY}"
+        return 0
+    fi
     grep -q '^Authority=Developer ID Application:' <<<"$meta" || fail "$target is not signed with Developer ID Application"
     if grep -q '^Signature=adhoc$' <<<"$meta"; then
         fail "$target has an ad-hoc signature"
@@ -77,45 +95,56 @@ verify_codesign_metadata() {
 rm -f "$zip_path" "$tar_xz_path" "$dmg_path"
 rm -rf "$staging"
 mkdir -p "$staging"
-cp -R "$app" "$staging/TailRemote.app"
+cp -R "$app" "$staging/PeerSeat.app"
 ln -s /Applications "$staging/Applications"
 
-hdiutil create -volname "TailRemote" -srcfolder "$staging" -fs HFS+ -fsargs "-c c=64,a=16,e=16" -layout NONE -ov -format ULMO "$dmg_path" >/dev/null
+hdiutil create -volname "PeerSeat" -srcfolder "$staging" -fs HFS+ -fsargs "-c c=64,a=16,e=16" -layout NONE -ov -format ULMO "$dmg_path" >/dev/null
 rm -rf "$staging"
 if [[ "$arch" == "arm64" ]]; then
-    python3 repack-dmg.py "$dmg_path" "$app/Contents/MacOS/TailRemote"
+    python3 repack-dmg.py "$dmg_path" "$app/Contents/MacOS/PeerSeat"
 fi
 
-codesign --force --sign "$SIGN_IDENTITY" --timestamp "$dmg_path"
+codesign --force --sign "$SIGN_IDENTITY" "$dmg_timestamp" "$dmg_path"
 
-echo "Submitting $dmg_path for Apple notarization (profile: $NOTARY_PROFILE)..."
-xcrun notarytool submit "$dmg_path" --keychain-profile "$NOTARY_PROFILE" --wait
-xcrun stapler staple "$dmg_path"
-xcrun stapler staple "$app"
+if [[ "$self_signed" != "1" ]]; then
+    echo "Submitting $dmg_path for Apple notarization (profile: $NOTARY_PROFILE)..."
+    xcrun notarytool submit "$dmg_path" --keychain-profile "$NOTARY_PROFILE" --wait
+    xcrun stapler staple "$dmg_path"
+    xcrun stapler staple "$app"
+fi
 
 codesign --verify --deep --strict "$app"
 verify_codesign_metadata "$app" 1
-xcrun stapler validate "$app"
-spctl -a -t exec -vvv "$app"
+verify_codesign_metadata "$app/Contents/Helpers/PeerSeat Viewer.app" 1
+if [[ "$self_signed" != "1" ]]; then
+    xcrun stapler validate "$app"
+    spctl -a -t exec -vvv "$app"
+fi
 
 codesign --verify --strict "$dmg_path"
 verify_codesign_metadata "$dmg_path" 0
-xcrun stapler validate "$dmg_path"
-spctl -a -t open --context context:primary-signature -vvv "$dmg_path"
+if [[ "$self_signed" != "1" ]]; then
+    xcrun stapler validate "$dmg_path"
+    spctl -a -t open --context context:primary-signature -vvv "$dmg_path"
+fi
 
 ditto -c -k --norsrc --noextattr --keepParent "$app" "$zip_path"
 python3 repack-zip.py "$zip_path"
 unzip -t "$zip_path"
 package_tar_xz
 
-echo "Notarized and verified:"
+if [[ "$self_signed" == "1" ]]; then
+    echo "Self-signed (not notarized) and verified:"
+else
+    echo "Notarized and verified:"
+fi
 if [[ -f "$tar_xz_path" ]]; then
     ls -lh "$dmg_path" "$zip_path" "$tar_xz_path"
 else
     ls -lh "$dmg_path" "$zip_path"
 fi
 
-bin_bytes=$(stat -f%z "$app/Contents/MacOS/TailRemote")
+bin_bytes=$(stat -f%z "$app/Contents/MacOS/PeerSeat")
 web_bytes=$(find "$app/Contents/Resources/Web" -type f -exec stat -f%z {} + | awk '{s+=$1} END {print s+0}')
 dmg_bytes=$(stat -f%z "$dmg_path")
 xz_bytes=0

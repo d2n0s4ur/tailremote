@@ -183,7 +183,7 @@ void Session::onDataChannelMessageCb(void* ud, const uint8_t* data, size_t len) 
         }
         return;
     }
-    if (msg == "sas") {
+    if (msg == "sas" || msg == "lock") {
         const uint64_t now = GetTickCount64();
         uint64_t prev = self->lastSasReqMs_.load(std::memory_order_relaxed);
         while (prev == 0 || (now >= prev && (now - prev) >= 500ULL)) {
@@ -191,8 +191,9 @@ void Session::onDataChannelMessageCb(void* ud, const uint8_t* data, size_t len) 
             if (self->lastSasReqMs_.compare_exchange_weak(
                     prev, next, std::memory_order_acq_rel, std::memory_order_relaxed)) {
                 self->input_.release();
-                const bool ok = triggerRemoteSas();
-                const uint8_t frame[2] = {0x14u, ok ? uint8_t{1} : uint8_t{0}};
+                const bool lock = msg == "lock";
+                const bool ok = lock ? lockForRemote() : triggerRemoteSas();
+                const uint8_t frame[2] = {0x14u, ok ? uint8_t{1} : lock ? uint8_t{2} : uint8_t{0}};
                 self->sendBinary(frame, sizeof(frame));
                 break;
             }

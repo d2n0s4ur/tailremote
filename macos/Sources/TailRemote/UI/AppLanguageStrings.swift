@@ -32,9 +32,9 @@ extension AppLanguage {
         "alert.checkTailscale": "Check that both devices are connected to Tailscale.",
         "alert.launchAtLoginFailed": "Could not update Launch at Login",
         "alert.remoteUnlockFailed": "Could not update Remote Unlock",
-        "alert.launchAtLoginSummary": "macOS could not update the login item for TailRemote.",
+        "alert.launchAtLoginSummary": "macOS could not update the login item for PeerSeat.",
         "alert.remoteUnlockSummary": "macOS could not update the Remote Unlock background service.",
-        "alert.loginItemRequiresApproval": "Enable TailRemote under Allow in the Background (or Background App Activity) in System Settings → General → Login Items & Extensions, then try again.",
+        "alert.loginItemRequiresApproval": "Enable PeerSeat under Allow in the Background (or Background App Activity) in System Settings → General → Login Items & Extensions, then try again.",
         "ai.directFailed": "Direct network couldn’t start on this port.",
         "ai.tailscaleFailed": "Tailscale connection hit an unexpected issue.",
         "tailscale.tunRequired": "Tailscale requires TUN mode (userspace unsupported).",
@@ -115,12 +115,22 @@ extension AppLanguage {
     time.minAgo
     time.hourAgo
     time.dayAgo
+    password.set
+    password.on
+    password.offHelp
+    password.title
+    password.hint
+    password.changeHint
+    password.save
+    password.remove
+    password.tooShort
+    password.failed
     """
 
     private static let rawTables: [(String, String)] = [
         ("en", """
-        TailRemote · Local
-        TailRemote · {count} connected
+        PeerSeat · Local
+        PeerSeat · {count} connected
         Looking for desktops…
         No other desktops online
         {name} · Controlling this Mac
@@ -129,7 +139,7 @@ extension AppLanguage {
         Connect to Tailscale
         Check for Updates…
         Update Available (v{version})…
-        Quit TailRemote
+        Quit PeerSeat
         Quit
         {count} connected
         Ready
@@ -163,7 +173,7 @@ extension AppLanguage {
         My Devices
         Looking for your other devices…
         No other devices yet
-        Open TailRemote on another computer to connect in one click, or scan the QR code above from your phone.
+        Open PeerSeat on another computer to connect in one click, or scan the QR code above from your phone.
         Controlling this Mac
         Online
         Offline
@@ -177,10 +187,10 @@ extension AppLanguage {
         Verifying update…
         Installing & restarting…
         You’re up to date
-        TailRemote {version} is currently the newest version available.
+        PeerSeat {version} is currently the newest version available.
         OK
         Update Available (v{version})
-        Update Now
+        Download
         Later
         Copy for AI
         Copied · Paste to AI
@@ -192,10 +202,20 @@ extension AppLanguage {
         {n}m ago
         {n}h ago
         {n}d ago
+        Set Password
+        Password On
+        Any device on your tailnet can connect without a password.
+        Connection Password
+        For devices connecting over Tailscale. At least 8 characters.
+        A new password disconnects every device. At least 8 characters.
+        Save
+        Remove
+        Use at least 8 characters.
+        Could not save the password. Try again.
         """),
         ("zh-Hans", """
-        TailRemote · 仅本地
-        TailRemote · {count} 个连接
+        PeerSeat · 仅本地
+        PeerSeat · {count} 个连接
         正在查找设备…
         暂无其他在线设备
         {name} · 正在控制此 Mac
@@ -204,7 +224,7 @@ extension AppLanguage {
         连接 Tailscale
         检查更新…
         发现新版本 (v{version})…
-        退出 TailRemote
+        退出 PeerSeat
         退出
         {count} 个连接
         就绪
@@ -238,7 +258,7 @@ extension AppLanguage {
         我的设备
         正在查找其他设备…
         暂无其他设备
-        在另一台电脑打开 TailRemote 即可一键连接，或用手机扫描上方二维码。
+        在另一台电脑打开 PeerSeat 即可一键连接，或用手机扫描上方二维码。
         正在控制此 Mac
         在线
         离线
@@ -252,10 +272,10 @@ extension AppLanguage {
         正在校验安装包…
         正在安装并重启…
         已是最新版本
-        TailRemote {version} 已是当前最新版本。
+        PeerSeat {version} 已是当前最新版本。
         好
         发现新版本 (v{version})
-        立即更新
+        下载
         稍后
         复制给 AI 排错
         已复制 · 粘贴给 AI
@@ -267,10 +287,20 @@ extension AppLanguage {
         {n} 分钟前
         {n} 小时前
         {n} 天前
+        设置密码
+        密码已启用
+        您 tailnet 中的任何设备都可以无密码连接。
+        连接密码
+        用于通过 Tailscale 连接的设备。至少 8 个字符。
+        更改密码会断开所有设备。至少 8 个字符。
+        保存
+        移除
+        请至少使用 8 个字符。
+        无法保存密码，请重试。
         """),
         ("zh-Hant", """
-        TailRemote · 僅本機
-        TailRemote · {count} 個已連線
+        PeerSeat · 僅本機
+        PeerSeat · {count} 個已連線
         正在搜尋裝置…
         暫無其他線上裝置
         {name} · 正在控制此 Mac
@@ -279,7 +309,7 @@ extension AppLanguage {
         連線至 Tailscale
         檢查更新…
         有新版本可用 (v{version})…
-        結束 TailRemote
+        結束 PeerSeat
         結束
         {count} 個已連線
         就緒
@@ -313,7 +343,7 @@ extension AppLanguage {
         我的裝置
         正在搜尋其他裝置…
         尚無其他裝置
-        在另一台電腦開啟 TailRemote 即可一鍵連線，或用手機掃描上方 QR 碼。
+        在另一台電腦開啟 PeerSeat 即可一鍵連線，或用手機掃描上方 QR 碼。
         正在控制此 Mac
         線上
         離線
@@ -327,10 +357,10 @@ extension AppLanguage {
         正在驗證更新…
         正在安裝並重新啟動…
         已是最新版本
-        TailRemote {version} 已是目前最新版本。
+        PeerSeat {version} 已是目前最新版本。
         好
         有新版本可用 (v{version})
-        立即更新
+        下載
         稍後
         複製給 AI 診斷
         已複製 · 貼給 AI
@@ -342,10 +372,20 @@ extension AppLanguage {
         {n} 分鐘前
         {n} 小時前
         {n} 天前
+        設定密碼
+        密碼已啟用
+        您 tailnet 中的任何裝置都可以無密碼連線。
+        連線密碼
+        用於透過 Tailscale 連線的裝置。至少 8 個字元。
+        變更密碼會中斷所有裝置的連線。至少 8 個字元。
+        儲存
+        移除
+        請至少使用 8 個字元。
+        無法儲存密碼，請再試一次。
         """),
         ("ja", """
-        TailRemote · ローカル
-        TailRemote · {count} 件接続中
+        PeerSeat · ローカル
+        PeerSeat · {count} 件接続中
         デバイスを検索中…
         他にオンラインのデスクトップはありません
         {name} · この Mac を操作中
@@ -354,7 +394,7 @@ extension AppLanguage {
         Tailscale に接続
         アップデートを確認…
         アップデートあり (v{version})…
-        TailRemote を終了
+        PeerSeat を終了
         終了
         {count} 件接続中
         準備完了
@@ -388,7 +428,7 @@ extension AppLanguage {
         マイデバイス
         他のデバイスを検索中…
         他のデバイスはありません
-        別のコンピューターで TailRemote を開いてワンクリックで接続するか、スマホで上の QR コードを読み取ってください。
+        別のコンピューターで PeerSeat を開いてワンクリックで接続するか、スマホで上の QR コードを読み取ってください。
         この Mac を操作中
         オンライン
         オフライン
@@ -402,10 +442,10 @@ extension AppLanguage {
         アップデートを検証中…
         インストールして再起動中…
         最新バージョンです
-        TailRemote {version} は現在最新です。
+        PeerSeat {version} は現在最新です。
         OK
         アップデートあり (v{version})
-        今すぐアップデート
+        ダウンロード
         後で
         AI 診断用にコピー
         コピー済み · AI に貼り付け
@@ -417,10 +457,20 @@ extension AppLanguage {
         {n}分前
         {n}時間前
         {n}日前
+        パスワードを設定
+        パスワード有効
+        tailnet 内のどのデバイスもパスワードなしで接続できます。
+        接続パスワード
+        Tailscale で接続するデバイス用。8文字以上。
+        変更すると、すべてのデバイスが切断されます。8文字以上。
+        保存
+        削除
+        8文字以上で入力してください。
+        パスワードを保存できませんでした。もう一度お試しください。
         """),
         ("ko", """
-        TailRemote · 로컬
-        TailRemote · {count}개 연결됨
+        PeerSeat · 로컬
+        PeerSeat · {count}개 연결됨
         기기 검색 중…
         온라인 상태인 다른 데스크톱 없음
         {name} · 이 Mac 제어 중
@@ -429,7 +479,7 @@ extension AppLanguage {
         Tailscale 연결
         업데이트 확인…
         업데이트 가능 (v{version})…
-        TailRemote 종료
+        PeerSeat 종료
         종료
         {count}개 연결됨
         준비됨
@@ -463,7 +513,7 @@ extension AppLanguage {
         내 기기
         다른 기기 검색 중…
         다른 기기가 아직 없습니다
-        다른 컴퓨터에서 TailRemote를 열어 원클릭으로 연결하거나 위 QR 코드를 스캔하세요.
+        다른 컴퓨터에서 PeerSeat를 열어 원클릭으로 연결하거나 위 QR 코드를 스캔하세요.
         이 Mac 제어 중
         온라인
         오프라인
@@ -477,10 +527,10 @@ extension AppLanguage {
         업데이트 검증 중…
         설치 및 재시작 중…
         최신 버전입니다
-        현재 최신 버전(TailRemote {version})을 사용 중입니다.
+        현재 최신 버전(PeerSeat {version})을 사용 중입니다.
         확인
         업데이트 가능 (v{version})
-        지금 업데이트
+        다운로드
         나중에
         AI용으로 복사
         복사됨 · AI에 붙여넣기
@@ -492,10 +542,20 @@ extension AppLanguage {
         {n}분 전
         {n}시간 전
         {n}일 전
+        비밀번호 설정
+        비밀번호 켜짐
+        tailnet에 있는 모든 기기가 비밀번호 없이 연결할 수 있습니다.
+        연결 비밀번호
+        Tailscale로 연결하는 기기에 적용됩니다. 8자 이상.
+        비밀번호를 바꾸면 모든 기기의 연결이 끊깁니다. 8자 이상.
+        저장
+        삭제
+        8자 이상 입력하세요.
+        비밀번호를 저장하지 못했습니다. 다시 시도하세요.
         """),
         ("de", """
-        TailRemote · Lokal
-        TailRemote · {count} verbunden
+        PeerSeat · Lokal
+        PeerSeat · {count} verbunden
         Suche nach Desktops…
         Keine weiteren Desktops online
         {name} · Steuert diesen Mac
@@ -504,7 +564,7 @@ extension AppLanguage {
         Mit Tailscale verbinden
         Nach Updates suchen…
         Update verfügbar (v{version})…
-        TailRemote beenden
+        PeerSeat beenden
         Beenden
         {count} verbunden
         Bereit
@@ -538,7 +598,7 @@ extension AppLanguage {
         Meine Geräte
         Suche nach anderen Geräten…
         Noch keine anderen Geräte
-        Öffne TailRemote auf einem anderen Computer oder scanne oben den QR-Code.
+        Öffne PeerSeat auf einem anderen Computer oder scanne oben den QR-Code.
         Steuert diesen Mac
         Online
         Offline
@@ -552,10 +612,10 @@ extension AppLanguage {
         Update wird überprüft…
         Wird installiert & neu gestartet…
         Auf dem neuesten Stand
-        TailRemote {version} ist die neueste Version.
+        PeerSeat {version} ist die neueste Version.
         OK
         Update verfügbar (v{version})
-        Jetzt aktualisieren
+        Herunterladen
         Später
         Für KI kopieren
         Kopiert · In KI einfügen
@@ -567,10 +627,20 @@ extension AppLanguage {
         vor {n} Min.
         vor {n} Std.
         vor {n} T.
+        Passwort festlegen
+        Passwort aktiv
+        Jedes Gerät in deinem Tailnet kann sich ohne Passwort verbinden.
+        Verbindungspasswort
+        Für Geräte, die sich über Tailscale verbinden. Mindestens 8 Zeichen.
+        Ein neues Passwort trennt alle Geräte. Mindestens 8 Zeichen.
+        Speichern
+        Entfernen
+        Mindestens 8 Zeichen verwenden.
+        Passwort konnte nicht gespeichert werden. Versuche es erneut.
         """),
         ("fr", """
-        TailRemote · Local
-        TailRemote · {count} connecté(s)
+        PeerSeat · Local
+        PeerSeat · {count} connecté(s)
         Recherche d’appareils…
         Aucun autre bureau en ligne
         {name} · Contrôle ce Mac
@@ -579,7 +649,7 @@ extension AppLanguage {
         Se connecter à Tailscale
         Rechercher des mises à jour…
         Mise à jour disponible (v{version})…
-        Quitter TailRemote
+        Quitter PeerSeat
         Quitter
         {count} connecté(s)
         Prêt
@@ -613,7 +683,7 @@ extension AppLanguage {
         Mes appareils
         Recherche d’autres appareils…
         Aucun autre appareil
-        Ouvrez TailRemote sur un autre ordinateur ou scannez le QR code ci-dessus.
+        Ouvrez PeerSeat sur un autre ordinateur ou scannez le QR code ci-dessus.
         Contrôle ce Mac
         En ligne
         Hors ligne
@@ -627,10 +697,10 @@ extension AppLanguage {
         Vérification…
         Installation et redémarrage…
         À jour
-        TailRemote {version} est la dernière version disponible.
+        PeerSeat {version} est la dernière version disponible.
         OK
         Mise à jour disponible (v{version})
-        Mettre à jour
+        Télécharger
         Plus tard
         Copier pour l’IA
         Copié · Coller dans l’IA
@@ -642,10 +712,20 @@ extension AppLanguage {
         il y a {n} min
         il y a {n} h
         il y a {n} j
+        Mot de passe…
+        Mot de passe actif
+        Tout appareil de votre tailnet peut se connecter sans mot de passe.
+        Mot de passe de connexion
+        Pour les appareils connectés via Tailscale. 8 caractères minimum.
+        Un nouveau mot de passe déconnecte tous les appareils. 8 caractères minimum.
+        Enregistrer
+        Supprimer
+        Utilisez au moins 8 caractères.
+        Impossible d’enregistrer le mot de passe. Réessayez.
         """),
         ("es", """
-        TailRemote · Local
-        TailRemote · {count} conectado(s)
+        PeerSeat · Local
+        PeerSeat · {count} conectado(s)
         Buscando equipos…
         No hay otros escritorios en línea
         {name} · Controlando este Mac
@@ -654,7 +734,7 @@ extension AppLanguage {
         Conectar a Tailscale
         Buscar actualizaciones…
         Actualización disponible (v{version})…
-        Salir de TailRemote
+        Salir de PeerSeat
         Salir
         {count} conectado(s)
         Listo
@@ -688,7 +768,7 @@ extension AppLanguage {
         Mis dispositivos
         Buscando otros dispositivos…
         Aún no hay otros dispositivos
-        Abre TailRemote en otro equipo o escanea el código QR de arriba con tu teléfono.
+        Abre PeerSeat en otro equipo o escanea el código QR de arriba con tu teléfono.
         Controlando este Mac
         En línea
         Sin conexión
@@ -702,10 +782,10 @@ extension AppLanguage {
         Verificando actualización…
         Instalando y reiniciando…
         Estás al día
-        TailRemote {version} es la versión más reciente.
+        PeerSeat {version} es la versión más reciente.
         Aceptar
         Actualización disponible (v{version})
-        Actualizar ahora
+        Descargar
         Más tarde
         Copiar para IA
         Copiado · Pegar en IA
@@ -717,10 +797,20 @@ extension AppLanguage {
         hace {n} min
         hace {n} h
         hace {n} d
+        Contraseña…
+        Contraseña activa
+        Cualquier dispositivo de tu tailnet puede conectarse sin contraseña.
+        Contraseña de conexión
+        Para dispositivos que se conectan por Tailscale. Mínimo 8 caracteres.
+        Una contraseña nueva desconecta todos los dispositivos. Mínimo 8 caracteres.
+        Guardar
+        Quitar
+        Usa al menos 8 caracteres.
+        No se pudo guardar la contraseña. Inténtalo de nuevo.
         """),
         ("pt", """
-        TailRemote · Local
-        TailRemote · {count} conectado(s)
+        PeerSeat · Local
+        PeerSeat · {count} conectado(s)
         Procurando computadores…
         Nenhum outro desktop online
         {name} · Controlando este Mac
@@ -729,7 +819,7 @@ extension AppLanguage {
         Conectar ao Tailscale
         Verificar atualizações…
         Atualização disponível (v{version})…
-        Encerrar TailRemote
+        Encerrar PeerSeat
         Sair
         {count} conectado(s)
         Pronto
@@ -763,7 +853,7 @@ extension AppLanguage {
         Meus dispositivos
         Procurando outros dispositivos…
         Ainda não há outros dispositivos
-        Abra o TailRemote em outro computador para conectar com um clique, ou escaneie o código QR acima.
+        Abra o PeerSeat em outro computador para conectar com um clique, ou escaneie o código QR acima.
         Controlando este Mac
         Online
         Offline
@@ -777,10 +867,10 @@ extension AppLanguage {
         Verificando atualização…
         Instalando e reiniciando…
         Tudo atualizado
-        TailRemote {version} já é a versão mais recente.
+        PeerSeat {version} já é a versão mais recente.
         OK
         Atualização disponível (v{version})
-        Atualizar agora
+        Baixar
         Mais tarde
         Copiar para IA
         Copiado · Cole na IA
@@ -792,6 +882,16 @@ extension AppLanguage {
         há {n} min
         há {n} h
         há {n} d
+        Definir senha
+        Senha ativa
+        Qualquer dispositivo da sua tailnet pode se conectar sem senha.
+        Senha de conexão
+        Para dispositivos que se conectam pelo Tailscale. Mínimo de 8 caracteres.
+        Uma nova senha desconecta todos os dispositivos. Mínimo de 8 caracteres.
+        Salvar
+        Remover
+        Use pelo menos 8 caracteres.
+        Não foi possível salvar a senha. Tente novamente.
         """),
     ]
 }

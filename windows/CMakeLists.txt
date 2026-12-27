@@ -26,7 +26,7 @@ if(MSVC)
     string(REGEX REPLACE "(^| )[/-]Ob[0-9]" "" ${_flag_var} "${${_flag_var}}")
   endforeach()
   set(_tv_is_mixed_target "$<OR:$<STREQUAL:$<TARGET_PROPERTY:NAME>,media>,$<STREQUAL:$<TARGET_PROPERTY:NAME>,rtc>,$<STREQUAL:$<TARGET_PROPERTY:NAME>,tailrtc>>")
-  set(_tv_is_setup_target "$<STREQUAL:$<TARGET_PROPERTY:NAME>,TailRemote.Setup>")
+  set(_tv_is_setup_target "$<STREQUAL:$<TARGET_PROPERTY:NAME>,PeerSeat.Setup>")
   add_compile_options(
     $<$<CONFIG:Release>:/O1>
     $<$<AND:$<CONFIG:Release>,$<NOT:${_tv_is_mixed_target}>>:/Ob0>
@@ -125,6 +125,7 @@ if(MSVC)
 endif()
 
 add_library(host STATIC
+  host/Access.cpp
   host/DisplayModes.cpp
   host/transfer/DropTargetProbe.cpp
   host/Host.cpp
@@ -151,12 +152,13 @@ add_library(host STATIC
   host/I18n.cpp
   host/updater/Updater.cpp
   host/updater/UpdaterApply.cpp
+  host/SoloDisplay.cpp
   host/VirtualDisplay.cpp
   host/VirtualDisplayPackage.cpp
 )
 target_link_libraries(host PUBLIC rtc winhttp wtsapi32 wintrust version setupapi cfgmgr32 newdev windowscodecs powrprof)
 
-add_executable(TailRemote WIN32
+add_executable(PeerSeat WIN32
   host/Main.cpp
   Packaging/Icon.rc
   panel/Panel.cpp
@@ -178,34 +180,45 @@ add_executable(TailRemote WIN32
   installer/LzmaBcj.c
   installer/TarUnpack.c
 )
-tv_add_version_rc(TailRemote "TailRemote" "TailRemote" "TailRemote.exe")
-target_include_directories(TailRemote PRIVATE host panel installer ../shared)
-target_link_libraries(TailRemote PRIVATE host comctl32 d2d1 dwrite uiautomationcore userenv)
+tv_add_version_rc(PeerSeat "PeerSeat" "PeerSeat" "PeerSeat.exe")
+target_include_directories(PeerSeat PRIVATE host panel installer ../shared)
+target_link_libraries(PeerSeat PRIVATE host comctl32 d2d1 dwrite uiautomationcore userenv)
 
-add_executable(tailremote-cli host/cli/CliMain.c)
-tv_add_version_rc(tailremote-cli "TailRemote CLI" "tailremote" "tailremote.com")
-target_compile_definitions(tailremote-cli PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
-target_compile_options(tailremote-cli PRIVATE /GS- /utf-8)
-target_link_options(tailremote-cli PRIVATE /NODEFAULTLIB /ENTRY:mainCRTStartup /SUBSYSTEM:CONSOLE)
-target_link_libraries(tailremote-cli PRIVATE kernel32)
-set_target_properties(tailremote-cli PROPERTIES OUTPUT_NAME "tailremote" SUFFIX ".com")
+add_executable(peerseat-cli host/cli/CliMain.c)
+tv_add_version_rc(peerseat-cli "PeerSeat CLI" "peerseat" "peerseat.com")
+target_compile_definitions(peerseat-cli PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
+target_compile_options(peerseat-cli PRIVATE /GS- /utf-8)
+target_link_options(peerseat-cli PRIVATE /NODEFAULTLIB /ENTRY:mainCRTStartup /SUBSYSTEM:CONSOLE)
+target_link_libraries(peerseat-cli PRIVATE kernel32)
+set_target_properties(peerseat-cli PROPERTIES OUTPUT_NAME "peerseat" SUFFIX ".com")
+
+set(PEERSEAT_WEBVIEW2_DIR "" CACHE PATH "Extracted Microsoft.Web.WebView2 package; builds the viewer when set")
+if(PEERSEAT_WEBVIEW2_DIR)
+  add_executable(PeerSeat.Viewer WIN32 viewer/Viewer.cpp Packaging/Icon.rc panel/app.manifest)
+  tv_add_version_rc(PeerSeat.Viewer "PeerSeat Viewer" "PeerSeat.Viewer" "PeerSeat.Viewer.exe")
+  target_compile_options(PeerSeat.Viewer PRIVATE /utf-8 /W4)
+  target_compile_definitions(PeerSeat.Viewer PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE _WIN32_WINNT=0x0A00)
+  target_include_directories(PeerSeat.Viewer SYSTEM PRIVATE "${PEERSEAT_WEBVIEW2_DIR}/build/native/include")
+  target_link_libraries(PeerSeat.Viewer PRIVATE
+    "${PEERSEAT_WEBVIEW2_DIR}/build/native/x64/WebView2LoaderStatic.lib" advapi32 ole32 shell32 shlwapi user32 version wtsapi32)
+endif()
 
 add_custom_target(sync_web ALL
-  COMMAND ${CMAKE_COMMAND} -E rm -rf "$<TARGET_FILE_DIR:TailRemote>/Web"
+  COMMAND ${CMAKE_COMMAND} -E rm -rf "$<TARGET_FILE_DIR:PeerSeat>/Web"
   COMMAND ${CMAKE_COMMAND} -E copy_directory
-    "${CMAKE_CURRENT_SOURCE_DIR}/../web" "$<TARGET_FILE_DIR:TailRemote>/Web")
+    "${CMAKE_CURRENT_SOURCE_DIR}/../web" "$<TARGET_FILE_DIR:PeerSeat>/Web")
 
-add_executable(TailRemote.Setup WIN32 Packaging/Icon.rc installer/SetupBootstrap.c installer/LzmaBcj.c installer/TarUnpack.c installer/app.manifest)
-tv_add_version_rc(TailRemote.Setup "TailRemote Setup" "TailRemote.Setup" "TailRemote-Setup.exe")
-target_compile_options(TailRemote.Setup PRIVATE /O1 /GS- /utf-8)
-target_compile_definitions(TailRemote.Setup PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
-target_link_options(TailRemote.Setup PRIVATE /NODEFAULTLIB /ENTRY:wWinMainCRTStartup /SUBSYSTEM:WINDOWS /OPT:REF /OPT:ICF=10 /INCREMENTAL:NO)
-target_link_libraries(TailRemote.Setup PRIVATE kernel32 user32)
+add_executable(PeerSeat.Setup WIN32 Packaging/Icon.rc installer/SetupBootstrap.c installer/LzmaBcj.c installer/TarUnpack.c installer/app.manifest)
+tv_add_version_rc(PeerSeat.Setup "PeerSeat Setup" "PeerSeat.Setup" "PeerSeat-Setup.exe")
+target_compile_options(PeerSeat.Setup PRIVATE /O1 /GS- /utf-8)
+target_compile_definitions(PeerSeat.Setup PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
+target_link_options(PeerSeat.Setup PRIVATE /NODEFAULTLIB /ENTRY:wWinMainCRTStartup /SUBSYSTEM:WINDOWS /OPT:REF /OPT:ICF=10 /INCREMENTAL:NO)
+target_link_libraries(PeerSeat.Setup PRIVATE kernel32 user32)
 
 option(TAILREMOTE_HTTP_TESTS "Build isolated raw TCP HTTP contract fixture" OFF)
 if(TAILREMOTE_HTTP_TESTS)
-  add_executable(tailremote-http-test ../tests/windows/http-test-host.cpp Packaging/Icon.rc)
-  target_link_libraries(tailremote-http-test PRIVATE host)
+  add_executable(peerseat-http-test ../tests/windows/http-test-host.cpp Packaging/Icon.rc)
+  target_link_libraries(peerseat-http-test PRIVATE host)
 endif()
 
 option(TAILREMOTE_BUILD_TESTS "Build Windows unit tests" OFF)
@@ -221,6 +234,13 @@ if(TAILREMOTE_BUILD_TESTS)
   add_executable(test_json tests/test_json.cpp host/json/Json.cpp)
   target_include_directories(test_json PRIVATE host host/json)
   add_test(NAME test_json COMMAND test_json)
+
+  add_executable(test_viewer tests/test_viewer.cpp)
+  add_test(NAME test_viewer COMMAND test_viewer)
+
+  add_executable(test_solo_display tests/test_solo_display.cpp)
+  target_link_libraries(test_solo_display PRIVATE host)
+  add_test(NAME test_solo_display COMMAND test_solo_display)
 
   add_executable(test_capture_fit tests/test_capture_fit.cpp)
   target_include_directories(test_capture_fit PRIVATE host)
@@ -297,6 +317,10 @@ if(TAILREMOTE_BUILD_TESTS)
   target_link_libraries(test_privileged_boundaries PRIVATE host)
   add_test(NAME test_privileged_boundaries COMMAND test_privileged_boundaries)
 
+  add_executable(test_access tests/test_access.cpp)
+  target_link_libraries(test_access PRIVATE host)
+  add_test(NAME test_access COMMAND test_access)
+
   add_executable(test_peers_auth tests/test_peers_auth.cpp)
   target_link_libraries(test_peers_auth PRIVATE host)
   add_test(NAME test_peers_auth COMMAND test_peers_auth)
@@ -314,7 +338,7 @@ if(TAILREMOTE_BUILD_TESTS)
   add_test(NAME test_wgc_seh COMMAND test_wgc_seh)
 
   if(MSVC)
-    foreach(_tv_test test_json test_capture_fit test_software_pipeline test_encoder_async test_transfer_path test_miniqr test_tailopus test_lzma_bcj test_wake_on_lan test_direct_network test_input test_wheel test_tailnet_serve test_session_bitrate test_transfer_download test_privileged_boundaries test_peers_auth test_peer_discovery test_wgc_seh)
+    foreach(_tv_test test_json test_viewer test_solo_display test_capture_fit test_software_pipeline test_encoder_async test_transfer_path test_miniqr test_tailopus test_lzma_bcj test_wake_on_lan test_direct_network test_input test_wheel test_tailnet_serve test_session_bitrate test_transfer_download test_privileged_boundaries test_peers_auth test_peer_discovery test_wgc_seh)
       target_compile_options(${_tv_test} PRIVATE /utf-8)
     endforeach()
   endif()

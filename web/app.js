@@ -1,6 +1,6 @@
 import { api, readStorage, writeStorage } from './api.js';
 import { setAudioOffer } from './codec.js';
-import { resolveOfferMaxSize, sameOfferMaxSize, viewerMatchTarget } from './display-mode.js';
+import { connectTarget, fetchModes, hasMode, parseSize, postDisplayMode, resolveOfferMaxSize, sameOfferMaxSize, viewerMatchTarget } from './display-mode.js';
 import { installDisplaySwitcher } from './display-switcher.js';
 import { initLanguage, onLanguageChange, t } from './i18n.js';
 import { createZoom, createDesktopView } from './zoom.js';
@@ -47,6 +47,7 @@ const DEFAULTS = {
   view: 'fit',
   hud: false,
   hdr: false,
+  resolution: 'host',
 };
 
 startViewer();
@@ -84,11 +85,11 @@ function startViewer() {
     displaySwitcher?.refresh();
   };
   const getPrefs = () => prefs;
-  let swapCtrlCmd = readStorage('localStorage', 'tailremote.swapCtrlCmd') === '1';
+  let swapCtrlCmd = readStorage('localStorage', 'peerseat.swapCtrlCmd') === '1';
   const getSwapCtrlCmd = () => swapCtrlCmd;
   const setSwapCtrlCmd = (enabled) => {
     swapCtrlCmd = Boolean(enabled);
-    writeStorage('localStorage', 'tailremote.swapCtrlCmd', swapCtrlCmd ? '1' : '0');
+    writeStorage('localStorage', 'peerseat.swapCtrlCmd', swapCtrlCmd ? '1' : '0');
     input?.releaseAll?.();
   };
   const getCurrent = () => session?.current;
@@ -130,11 +131,121 @@ function startViewer() {
     }
   });
 
-  const prefKey = () => 'tailremote.display.' + display.id;
+  const prefKey = () => 'peerseat.display.' + display.id;
   function save() {
     if (!display || !prefs) return;
     writeStorage('localStorage', prefKey(), JSON.stringify(Object.fromEntries(Object.entries(prefs).filter(([key]) => key !== 'codec'))));
   }
+  function savedPrefs(id) {
+    try {
+      const parsed = JSON.parse(readStorage('localStorage', 'peerseat.display.' + id) || '{}');
+      if (parsed && typeof parsed === 'object') return parsed;
+    } catch {}
+    return {};
+  }
+
+  // Set while the user has picked another mode by hand; the saved choice waits for the next visit.
+  let manualModeDisplay = null;
+  let lastModeAttempt = { id: null, at: 0 };
+
+  /**
+   * Applies the saved resolution to the shown display. Runs once there is a session: the host puts
+   * the old mode back when the last session ends. Returns the target, or null if nothing fits.
+   */
+  async function applyResolution() {
+    const active = getCurrent();
+    const shown = display;
+    if (!active?.id || !shown || !prefs || !host || host.displayModes === false) return null;
+    const { platform } = host;
+    if (platform === 'linux' && !shown.isVirtual) return null;
+    const stale = () => getCurrent() !== active || display?.id !== shown.id;
+    let body;
+    let target = null;
+    if (prefs.resolution === 'host' && !shown.isVirtual) {
+      if (!shown.canRestore) return null;
+      body = { restore: true };
+    } else {
+      target = connectTarget(prefs.resolution, platform, shown, shown.isVirtual ? [] : await fetchModes(platform, shown));
+      if (stale() || !target || hasMode(platform, shown, target)) return target;
+      body = { width: target.width, height: target.height, hiDPI: target.hiDPI };
+    }
+    const updated = await postDisplayMode(shown, { ...body, sessionID: active.id });
+    if (stale()) return target;
+    host = { ...host, displays: host.displays.map((d) => (d.id === shown.id ? updated : d)) };
+    setDisplay(updated);
+    refreshBadges();
+    if (!touchViewer) zoom.setViewMode(prefs.view);
+    if (updated.reconnectRequired) await session.connect();
+    return target;
+  }
+
+  // Windows: while connected, a virtual display is the host's only display. Holds that display's id.
+  const SOLO_KEY = 'peerseat.virtualOnly';
+  const soloWanted = () => Boolean(readStorage('localStorage', SOLO_KEY));
+  let soloBusy = false;
+  let soloMissedChange = false;
+  let soloAttemptAt = -Infinity;
+
+  /** Moves to the virtual display and switches the monitors off, or the reverse. Throws if the host refuses. */
+  async function applySolo(on) {
+    if (soloBusy || !getCurrent()?.id || !display || !host) return;
+    soloBusy = true;
+    soloAttemptAt = performance.now();
+    const generation = beginSelection();
+    const current = () => isSelectionCurrent(generation) && getCurrent()?.id;
+    try {
+      if (on && !display.isVirtual) {
+        const fixed = parseSize(savedPrefs(readStorage('localStorage', SOLO_KEY)).resolution);
+        const size = { ...viewerMatchTarget(host.platform, { virtual: true }), ...fixed };
+        const created = await api('/api/displays', 'POST', { ...size, temporary: true });
+        if (!current()) return;
+        host = { ...host, displays: [...host.displays.filter((d) => !d.isVirtual), created] };
+        await selectDisplay(created, false, generation, false);
+        if (!current()) return;
+      }
+      if (!display.isVirtual) return;
+      const updated = await postDisplayMode(display, { only: on, sessionID: getCurrent().id });
+      if (!current()) return;
+      if (on) {
+        writeStorage('localStorage', SOLO_KEY, updated.id);
+        host = { ...host, displays: [updated] };
+        setDisplay(updated);
+        displaySwitcher?.refresh();
+        refreshBadges();
+        if (updated.reconnectRequired) await session.connect();
+        return;
+      }
+      const status = await api('/api/status');
+      if (!current()) return;
+      host = status;
+      const monitor = status.displays.find((d) => d.primary && !d.isVirtual) || status.displays.find((d) => !d.isVirtual);
+      if (monitor) await selectDisplay(monitor, false, generation, false);
+    } finally {
+      soloBusy = false;
+      const active = getCurrent();
+      if (soloMissedChange && active) createDisplayConfigHandler(active)();
+      soloMissedChange = false;
+    }
+  }
+
+  function applyOnConnect() {
+    if (!soloWanted() || !host?.soloDisplay) {
+      applyResolutionOnConnect();
+      return;
+    }
+    // Asked for again after every reconnect: the host may have put the monitors back in between.
+    if (soloBusy || performance.now() - soloAttemptAt < 10000) return;
+    applySolo(true).catch((error) => transfer.showToast(error.message, 6000));
+  }
+
+  function applyResolutionOnConnect() {
+    if (!prefs || !display || prefs.resolution === 'host' || manualModeDisplay === display.id) return;
+    // A mode change can itself cause a reconnect; do not go round in circles.
+    if (lastModeAttempt.id === display.id && performance.now() - lastModeAttempt.at < 10000) return;
+    lastModeAttempt = { id: display.id, at: performance.now() };
+    applyResolution().catch(() => {}); // the display keeps its current mode
+  }
+
   const setLabel = (id, text) => {
     const el = $(id);
     const label = el.querySelector('.btnLabel');
@@ -148,7 +259,7 @@ function startViewer() {
     const target = viewerMatchTarget(host?.platform, { virtual: isWin && Boolean(display.isVirtual) });
     const curW = isWin ? (display.pixelWidth || display.width) : display.width;
     const curH = isWin ? (display.pixelHeight || display.height) : display.height;
-    const mismatch = !phoneViewer && (curW !== target.width || curH !== target.height);
+    const mismatch = !phoneViewer && !parseSize(prefs.resolution) && (curW !== target.width || curH !== target.height);
     $('displayMismatchDot').hidden = !mismatch;
     setLabel('qualityButton', prefs.dataSaver ? t('panel.dataSaver') : t('panel.auto'));
     $('qualityButton').title = t('toolbar.streamTitle');
@@ -260,7 +371,7 @@ function startViewer() {
 
   let hasPlayedFirstFrame = false;
   let initialHideUntil = 0;
-  let toolbarPinned = readStorage('localStorage', 'tailremote.pinBar') === '1';
+  let toolbarPinned = readStorage('localStorage', 'peerseat.pinBar') === '1';
   function refreshPin() {
     const btn = $('pinBarButton');
     btn.setAttribute('aria-pressed', String(toolbarPinned));
@@ -275,7 +386,7 @@ function startViewer() {
   }
   $('pinBarButton').onclick = () => {
     toolbarPinned = !toolbarPinned;
-    writeStorage('localStorage', 'tailremote.pinBar', toolbarPinned ? '1' : '0');
+    writeStorage('localStorage', 'peerseat.pinBar', toolbarPinned ? '1' : '0');
     refreshPin();
     restoreStageFocus($('pinBarButton'));
   };
@@ -330,7 +441,7 @@ function startViewer() {
         location.pathname.split('/')[1] === 'display'
           ? decodeURIComponent(location.pathname.split('/')[2] || '')
           : null;
-      const id = routeID ?? readStorage('localStorage', 'tailremote.lastDisplay');
+      const id = routeID ?? readStorage('localStorage', 'peerseat.lastDisplay');
       let next = host.displays.find((d) => d.id === id);
       const fellBackFromRoute = Boolean(routeID && !next);
       next ??= host.displays.find((d) => d.primary) || host.displays[0];
@@ -348,7 +459,7 @@ function startViewer() {
     } catch (error) {
       if (!isSelectionCurrent(generation)) return;
       if (error.status === 401 || error.authRequired) {
-        overlay.showAuth();
+        overlay.showAuth(error);
         return;
       }
       const isPrereq = error.message === t('conn.needScreenPerm') || error.message === t('conn.displayGone');
@@ -360,14 +471,10 @@ function startViewer() {
   async function selectDisplay(next, push, generation = beginSelection(), matchViewer = true) {
     if (!isSelectionCurrent(generation)) return;
     if (next.isVirtual && matchViewer && !phoneViewer) {
-      const isWin = host.platform === 'windows';
-      const target = viewerMatchTarget(host.platform, { virtual: true });
-      const curW = isWin ? (next.pixelWidth || next.width) : next.width;
-      const curH = isWin ? (next.pixelHeight || next.height) : next.height;
-      const curHiDPI = !isWin && (next.pixelWidth || next.width) > next.width;
-      if (curW !== target.width || curH !== target.height || curHiDPI !== target.hiDPI) {
+      const { width, height, hiDPI } = connectTarget(savedPrefs(next.id).resolution, host.platform, next);
+      if (!hasMode(host.platform, next, { width, height, hiDPI })) {
         try {
-          next = await api('/api/displays/' + encodeURIComponent(next.id) + '/mode', 'POST', target);
+          next = await postDisplayMode(next, { width, height, hiDPI });
         } catch {
           // Keep current virtual mode if the host cannot apply this geometry.
         }
@@ -379,11 +486,7 @@ function startViewer() {
     const prevHdrActive = Boolean(prefs?.hdr && display?.hdr);
     display = next;
     syncCursorBaked();
-    let saved = {};
-    try {
-      const parsed = JSON.parse(readStorage('localStorage', prefKey()) || '{}');
-      if (parsed && typeof parsed === 'object') saved = parsed;
-    } catch {}
+    const saved = savedPrefs(display.id);
     prefs = Object.fromEntries(Object.entries(DEFAULTS).map(([key, value]) => [key, saved[key] ?? value]));
     if (saved.dataSaver === undefined) {
       const oldBitrate = String(saved.maxBitrate ?? '');
@@ -397,14 +500,14 @@ function startViewer() {
     const hostCodecs = Array.isArray(host.codecs) ? host.codecs : [];
     if (prefs.codec !== 'auto' && !hostCodecs.includes(prefs.codec)) prefs.codec = 'auto';
     save();
-    writeStorage('localStorage', 'tailremote.lastDisplay', display.id);
+    writeStorage('localStorage', 'peerseat.lastDisplay', display.id);
     const path = '/display/' + encodeURIComponent(display.id) + location.search;
     if (push) history.pushState(null, '', path);
     else if (location.pathname !== path) history.replaceState(null, '', path);
     document.title =
       host.displays.length > 1
-        ? host.name + ' · ' + display.name + ' · TailRemote'
-        : host.name + ' · TailRemote';
+        ? host.name + ' · ' + display.name + ' · PeerSeat'
+        : host.name + ' · PeerSeat';
     if (!touchViewer) zoom.setViewMode(prefs.view);
     setLabel('displayButton', display.name);
     $('displayButton').title = t('toolbar.displayTitle');
@@ -447,6 +550,7 @@ function startViewer() {
         session.claimTab(display.id);
         prevSession.applyAudio?.();
         prevSession.sendRaw?.('request-keyframe');
+        if (matchViewer) applyResolutionOnConnect();
         return;
       } catch {
         if (!isSelectionCurrent(generation)) return;
@@ -459,6 +563,10 @@ function startViewer() {
   function createDisplayConfigHandler(activeSession) {
     return async () => {
       if (getCurrent() !== activeSession) return;
+      if (soloBusy) { // our own change; it selects the right display itself
+        soloMissedChange = true;
+        return;
+      }
       const gen = selectionGeneration;
       try {
         const status = await api('/api/status');
@@ -500,7 +608,15 @@ function startViewer() {
     getPrefs,
     refreshSound,
     scheduleHide,
+    onDisplayGone: () => {
+      // The monitors came back during a long drop, so the virtual display is not there any more.
+      if (!soloWanted() || !display?.isVirtual) return false;
+      soloAttemptAt = -Infinity;
+      load();
+      return true;
+    },
     onFirstFrame: () => {
+      applyOnConnect();
       if (!hasPlayedFirstFrame) {
         hasPlayedFirstFrame = true;
         initialHideUntil = performance.now() + 2800;
@@ -618,6 +734,20 @@ function startViewer() {
     getDisplay,
     setDisplay,
     getPrefs,
+    applyResolution,
+    setManualMode: (id) => { manualModeDisplay = id; },
+    soloWanted,
+    setSolo: async (on) => {
+      const saved = readStorage('localStorage', SOLO_KEY) || '';
+      if (!on) writeStorage('localStorage', SOLO_KEY, '');
+      try {
+        await applySolo(on);
+      } catch (error) {
+        writeStorage('localStorage', SOLO_KEY, saved);
+        throw error;
+      }
+    },
+    forgetSolo: () => writeStorage('localStorage', SOLO_KEY, ''),
     getSwapCtrlCmd,
     setSwapCtrlCmd,
     getCurrent,
@@ -635,7 +765,6 @@ function startViewer() {
     getLatestRtcStats: overlay.getLatestRtcStats,
     scheduleHide,
     clearHideTimer: () => clearTimeout(hideTimer),
-    onHostUpdate: overlay.receiveHostUpdate,
     showToast: (msg, ms) => transfer.showToast(msg, ms),
     restoreStageFocus,
   });

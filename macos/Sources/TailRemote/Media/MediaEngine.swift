@@ -139,7 +139,7 @@ final class MediaEngine {
             if activity == nil {
                 activity = ProcessInfo.processInfo.beginActivity(
                     options: [.userInitiated, .latencyCritical],
-                    reason: "Active TailRemote remote desktop session"
+                    reason: "Active PeerSeat remote desktop session"
                 )
             }
         }
@@ -190,6 +190,11 @@ final class MediaEngine {
     func endDirectViewers() {
         var ids: [String] = []
         for (id, session) in sessions where session.direct { ids.append(id) }
+        for id in ids { close(sessionID: id) }
+    }
+
+    func endTailnetViewers() {
+        let ids = sessions.filter { !$0.value.direct }.map(\.key)
         for id in ids { close(sessionID: id) }
     }
 

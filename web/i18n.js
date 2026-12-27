@@ -1,4 +1,4 @@
-export const I18N_VERSION = '84054103a875';
+export const I18N_VERSION = '2fc12739034f';
 
 export const SUPPORTED_LOCALES = [
   'en',
@@ -13,9 +13,9 @@ export const SUPPORTED_LOCALES = [
 ];
 
 const SUPPORTED_SET = new Set(SUPPORTED_LOCALES);
-const DEFAULT_CDN_BASE = 'https://dl.tailremote.com/i18n';
+const DEFAULT_PACK_BASE = '/i18n';
 const DEFAULT_FETCH_TIMEOUT_MS = 4000;
-const STORAGE_PREFIX = 'tailremote.i18n.';
+const STORAGE_PREFIX = 'peerseat.i18n.';
 
 const EN_DICT = {
   "stage.aria": "Remote desktop",
@@ -58,7 +58,7 @@ const EN_DICT = {
   "conn.diagNoVideo": "Connected · waiting for video…",
   "conn.diagDecode": "Connected · starting video…",
   "conn.addVirtual": "Add virtual display",
-  "conn.sameDevice": "This is your own desktop. Choose another desktop from the TailRemote menu.",
+  "conn.sameDevice": "This is your own desktop. Choose another desktop from the PeerSeat menu.",
   "conn.displayGone": "This display is no longer connected.",
   "conn.needScreenPerm": "Enable Screen Recording on the host to view its desktop.",
   "conn.noDisplay": "No display connected on this device.",
@@ -66,6 +66,13 @@ const EN_DICT = {
   "conn.noWebRTC": "This browser cannot show the remote desktop. Try another browser.",
   "conn.directionSwitched": "Control switched to the other desktop.",
   "conn.lost": "Connection lost.",
+  "login.title": "Enter this device's password",
+  "login.password": "Password",
+  "login.remember": "Remember this device for 30 days",
+  "login.submit": "Connect",
+  "login.wrong": "Incorrect password. Try again.",
+  "login.limited": "Too many wrong passwords. Try again later.",
+  "login.error": "Set the password again on the remote device.",
   "unlock.title": "Unlock your desktop",
   "unlock.password": "Password",
   "unlock.submit": "Unlock",
@@ -113,7 +120,9 @@ const EN_DICT = {
   "panel.off": "Off",
   "panel.on": "On",
   "panel.sendCad": "Send Ctrl+Alt+Del",
-  "sas.requiresUnlock": "Enable Remote Unlock in the Windows TailRemote app to send Ctrl+Alt+Del.",
+  "sas.requiresUnlock": "Enable Remote Unlock in the Windows PeerSeat app to send Ctrl+Alt+Del.",
+  "panel.lockHost": "Lock remote PC",
+  "lock.requiresUnlock": "Enable Remote Unlock in the Windows PeerSeat app first. Without it you could not unlock the PC from here.",
   "panel.advanced": "Advanced & diagnostics",
   "panel.hdr": "HDR",
   "panel.swapCtrlCmd": "Swap Ctrl / Cmd",
@@ -128,7 +137,7 @@ const EN_DICT = {
   "time.dayAgo": "{n}d ago",
   "wol.sentVia": "Wake packet sent via {host}",
   "wol.failed": "Could not wake device",
-  "panel.relayFixPrompt": "Read https://tailremote.com/SKILL.md and diagnose why TailRemote on {host} is relayed via {path}{detail}, then help me switch to a direct P2P connection.",
+  "panel.relayFixPrompt": "Read https://github.com/d2n0s4ur/tailremote/blob/main/SKILL.md and diagnose why PeerSeat on {host} is relayed via {path}{detail}, then help me switch to a direct P2P connection.",
   "mode.retina": "Retina",
   "mode.retinaAria": "Retina scaling",
   "mode.retinaNote": "macOS uses 1× or 2× scaling.",
@@ -140,6 +149,14 @@ const EN_DICT = {
   "mode.restore": "Restore",
   "mode.useVirtual": "Use a virtual display",
   "mode.noPhysicalMonitor": "No physical monitor detected. Add a virtual display to match this screen.",
+  "mode.onConnect": "When connecting",
+  "mode.keepHost": "Keep host resolution",
+  "mode.notExact": "This monitor has no mode that matches exactly. Use a virtual display for the exact size.",
+  "mode.screen": "Screen to use",
+  "mode.screenMonitor": "The PC’s monitor",
+  "mode.screenVirtual": "Virtual display only",
+  "mode.screenNote": "With the virtual display, every window moves to it and the PC’s monitors stay off until you disconnect.",
+  "mode.screenNeedsUnlock": "To work on a virtual display alone, turn on Remote Unlock in the PeerSeat app on the PC first.",
   "mode.hostResolution": "Host resolution",
   "transfer.uploadFailed": "Upload failed.",
   "transfer.networkError": "Network error during upload.",
@@ -175,7 +192,7 @@ const EN_DICT = {
   "update.buttonAria": "Update host",
   "update.buttonTitle": "Update host to v{version}",
   "update.panelTitle": "New Version",
-  "update.action": "Update Host",
+  "update.action": "Download",
   "update.downloading": "Downloading v{version}… {pct}%",
   "update.verifying": "Verifying update…",
   "update.installing": "Installing & restarting…",
@@ -248,7 +265,7 @@ function resolveBaseUrl() {
   if (typeof custom === 'string' && custom.trim()) {
     return custom.trim().replace(/\/+$/, '');
   }
-  return DEFAULT_CDN_BASE;
+  return DEFAULT_PACK_BASE;
 }
 
 function resolveTimeoutMs() {
@@ -442,9 +459,13 @@ export function localizeError(raw, code, status) {
     const key = code.slice(7);
     return t('unlock.' + (key === 'password' ? 'password' : ['incorrect', 'limited', 'unavailable'].includes(key) ? key : 'failed'));
   }
+  if (code?.startsWith('password-')) {
+    const key = code.slice(9);
+    return t('login.' + (['wrong', 'limited', 'error'].includes(key) ? key : 'title'));
+  }
   if (code === 'no-physical-monitor') return t('mode.noPhysicalMonitor');
   if (code === 'vdd-not-installed') {
-    return "Virtual display isn't installed yet. Add it in TailRemote on Windows.";
+    return "Virtual display isn't installed yet. Add it in PeerSeat on Windows.";
   }
   if (code === 'reverse-control') {
     return 'Another device is already controlling this host.';

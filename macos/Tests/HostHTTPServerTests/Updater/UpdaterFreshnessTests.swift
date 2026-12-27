@@ -26,11 +26,11 @@ extension UpdaterMenuTests {
         let listeningPort = await server.listeningPort
         let port = try XCTUnwrap(listeningPort)
         let app = try createAppBundle(at: fixtureRoot.appendingPathComponent("Fresh.app"), version: "2.3.0")
-        let executable = app.appendingPathComponent("Contents/MacOS/TailRemote")
+        let executable = app.appendingPathComponent("Contents/MacOS/PeerSeat")
         let clock = Locked(Date())
         let updater = AppUpdater(
             manifestURL: URL(string: "http://127.0.0.1:\(port)/latest.json")!,
-            now: { clock.value }, executableURLProvider: { executable }
+            now: { clock.value }, executableURLProvider: { executable }, installsInApp: true
         )
         func publish(_ version: String) throws {
             let asset: [String: Any] = [
@@ -173,5 +173,36 @@ extension UpdaterMenuTests {
             XCTAssertEqual(updater.lastAvailableRelease?.version, "2.3.1")
             _ = await waitUntil { if case .error = updater.state { return true }; return false }
         }
+    }
+
+    func testShippedUpdaterOpensReleasePageInsteadOfInstalling() async throws {
+        let version = "99.0.0"
+        let manifestData = manifestJSON(version: version)
+        let requested = Locked<[URL]>([])
+        StubUpdaterURLProtocol.installHandler { request, proto in
+            requested.withLock { $0.append(request.url!) }
+            proto.respond(headers: ["Content-Type": "application/json"], data: manifestData)
+        }
+        let executable = try createAppBundle(at: fixtureRoot.appendingPathComponent("Shipped.app"), version: "2.0.0")
+            .appendingPathComponent("Contents/MacOS/PeerSeat")
+        var opened: [URL] = []
+        let shipped = AppUpdater(
+            makeSessionConfiguration: {
+                let config = URLSessionConfiguration.ephemeral
+                config.protocolClasses = [StubUpdaterURLProtocol.self]
+                return config
+            },
+            executableURLProvider: { executable },
+            openReleasePage: { opened.append($0) }
+        )
+        await shipped.checkForUpdates(manual: false, showAlerts: false)
+        let release = try XCTUnwrap(shipped.availableRelease)
+
+        XCTAssertFalse(shipped.installAvailableForRemote())
+        XCTAssertEqual(opened, [])
+        shipped.install(release: release)
+        XCTAssertEqual(opened, [AppUpdater.releasesURL])
+        XCTAssertEqual(shipped.availableRelease?.version, version)
+        XCTAssertEqual(requested.value, [AppUpdater.manifestURL])
     }
 }

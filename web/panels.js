@@ -1,9 +1,11 @@
 import { api } from './api.js';
-import { displayModeControls, getDisplayModeVersion, resolveOfferMaxSize, viewerMatchTarget, windowsDisplayModes } from './display-mode.js';
+import { displayModeControls, fetchModes, getDisplayModeVersion, parseSize, resolutionChoices, resolveOfferMaxSize, viewerMatchTarget, windowsDisplayModes } from './display-mode.js';
 import { localizeError, onLanguageChange, t } from './i18n.js';
 import { el, formatNetworkPath, renderStreamPanel, segmentedField } from './panel-stream.js';
 
 export { formatNetworkPath };
+
+const RELEASES_URL = 'https://github.com/d2n0s4ur/tailremote/releases/latest';
 
 const $ = (id) => document.getElementById(id);
 
@@ -41,6 +43,11 @@ export function installPanels({
   getDisplay,
   setDisplay,
   getPrefs,
+  applyResolution,
+  setManualMode,
+  soloWanted,
+  setSolo,
+  forgetSolo,
   getSwapCtrlCmd,
   setSwapCtrlCmd,
   getCurrent,
@@ -58,7 +65,6 @@ export function installPanels({
   getLatestRtcStats,
   scheduleHide,
   clearHideTimer,
-  onHostUpdate,
   showToast,
   restoreStageFocus,
 }) {
@@ -112,15 +118,9 @@ export function installPanels({
     if (update.state === 'error') card.append(el('div', update.error ? localizeError(update.error) : t('update.failed'), 'updateError'));
     if (!busyUpdate()) {
       const button = el('button', t('update.action'), 'updatePrimary');
-      button.onclick = async () => {
-        button.disabled = true;
-        try {
-          const result = await api('/api/update/install', 'POST');
-          onHostUpdate(result.update);
-          if (result?.ok && result.update?.state === 'available') closePanel();
-        } catch (error) {
-          onHostUpdate({ ...update, state: 'error', error: error.detail || error.message });
-        }
+      button.onclick = () => {
+        window.open(RELEASES_URL, '_blank', 'noopener');
+        closePanel();
       };
       card.append(button);
     }
@@ -190,6 +190,92 @@ export function installPanels({
     }
   });
 
+  /** What to do with the resolution whenever this device connects. */
+  function addResolutionField(box, onApplied) {
+    const { platform } = getHost();
+    const display = getDisplay();
+    const prefs = getPrefs();
+    const field = el('div', null, 'field');
+    const label = el('span', t('mode.onConnect'));
+    label.title = label.textContent;
+    const select = document.createElement('select');
+    select.setAttribute('aria-label', t('mode.onConnect'));
+    const note = el('p', null, 'sub');
+    note.setAttribute('role', 'status');
+    note.hidden = true;
+    const fill = (modes) => {
+      const sizes = resolutionChoices(platform, display, modes);
+      const saved = parseSize(prefs.resolution) ? prefs.resolution : null;
+      if (saved && !sizes.includes(saved)) sizes.unshift(saved);
+      select.replaceChildren(
+        ...(display.isVirtual ? [] : [new Option(t('mode.keepHost'), 'host')]),
+        new Option(t('mode.match'), 'match'),
+        ...sizes.map((size) => new Option(size.replace('x', ' × '), size)),
+      );
+      select.value = saved ?? (display.isVirtual ? 'match' : prefs.resolution);
+    };
+    fill(display.modes);
+    field.append(label, select);
+    box.append(field, note);
+    if (!display.isVirtual && !Array.isArray(display.modes)) {
+      fetchModes(platform, display).then((modes) => { if (select.isConnected) fill(modes); }).catch(() => {});
+    }
+    select.onchange = async () => {
+      if (getDisplay()?.id !== display.id) return;
+      getPrefs().resolution = select.value;
+      save();
+      setManualMode(null);
+      refreshBadges();
+      select.disabled = true;
+      note.hidden = true;
+      try {
+        const target = await applyResolution();
+        if (select.value !== 'host' && !target?.exact) {
+          note.textContent = t('mode.notExact');
+          note.hidden = false;
+        }
+        onApplied();
+      } catch (error) {
+        note.textContent = error.message;
+        note.hidden = false;
+      } finally {
+        select.disabled = false;
+      }
+    };
+  }
+
+  /** Windows: work on a virtual display alone, with the PC's monitors off, for as long as someone is connected. */
+  function addSoloField(box) {
+    const { soloDisplay } = getHost();
+    if (soloDisplay === undefined) return; // not a Windows host, or an older one
+    const field = el('div', null, 'field');
+    const label = el('span', t('mode.screen'));
+    label.title = label.textContent;
+    const select = document.createElement('select');
+    select.dataset.solo = '';
+    select.setAttribute('aria-label', t('mode.screen'));
+    select.append(new Option(t('mode.screenMonitor'), ''), new Option(t('mode.screenVirtual'), '1'));
+    select.value = soloDisplay && soloWanted() ? '1' : '';
+    select.disabled = !soloDisplay;
+    const note = el('p', t(soloDisplay ? 'mode.screenNote' : 'mode.screenNeedsUnlock'), 'sub');
+    note.setAttribute('role', 'status');
+    field.append(label, select);
+    box.append(field, note);
+    select.onchange = async () => {
+      const on = Boolean(select.value);
+      select.disabled = true;
+      try {
+        await setSolo(on);
+        if (note.isConnected) closePanel();
+      } catch (error) {
+        select.value = on ? '' : '1';
+        note.textContent = error.message;
+      } finally {
+        select.disabled = false;
+      }
+    };
+  }
+
   async function openDisplayPanel(trigger = $('displayButton')) {
     if (!openPanel(t('toolbar.display'), trigger, 'display')) return;
     const listBox = el('div', null, 'displaySection');
@@ -237,7 +323,7 @@ export function installPanels({
             const removalGeneration = getSelectionGeneration();
             try {
               await api('/api/displays/' + encodeURIComponent(d.id), 'DELETE');
-              if (!isSelectionCurrent(removalGeneration)) return;
+              forgetSolo(); // removed on purpose, so do not bring it back
               closePanel();
               if (getDisplay()?.id === d.id) {
                 const refreshed = await api('/api/status');
@@ -334,6 +420,7 @@ export function installPanels({
           });
         }
         setDisplay(updated);
+        if (applied) setManualMode(updated.id);
         refreshBadges();
         if (!touchViewer && getPrefs() && (applied || resized)) zoom.setViewMode(getPrefs().view);
         if (listBox.isConnected) {
@@ -381,6 +468,13 @@ export function installPanels({
         );
       }
       if (showModes) {
+        addResolutionField(controlsBox, () => {
+          if (!listBox.isConnected) return;
+          const activeMeta = listBox.querySelector('.displayRow.active .rowMeta');
+          if (activeMeta) activeMeta.textContent = formatDisplayMeta(getDisplay());
+          renderModeControls(getHost());
+        });
+        addSoloField(controlsBox);
         modeHost = el('div', null, 'modeHost');
         controlsBox.append(modeHost);
         renderModeControls(hostSnapshot);
@@ -521,7 +615,7 @@ export function initConnectionAuth({ showConnection, getHost, load }) {
   const connection = $('connection');
   const syncAuthViewport = () => {
     const vv = window.visualViewport;
-    if (!vv || connection.hidden || (authForm.hidden && $('unlockForm').hidden)) {
+    if (!vv || connection.hidden || (authForm.hidden && $('unlockForm').hidden && $('passwordForm').hidden)) {
       connection.style.removeProperty('--auth-lift');
       return;
     }
@@ -603,6 +697,7 @@ export function initConnectionAuth({ showConnection, getHost, load }) {
   onLanguageChange(() => {
     if (!authForm.hidden) $('connectionTitle').textContent = t('conn.authPlaceholder');
     if (!$('unlockForm').hidden) $('connectionTitle').textContent = t('unlock.title');
+    if (!$('passwordForm').hidden) $('connectionTitle').textContent = t('login.title');
   });
   authForm.onsubmit = async (event) => {
     event.preventDefault();
@@ -654,7 +749,8 @@ export function initConnectionAuth({ showConnection, getHost, load }) {
       showConnection(t('conn.connecting'));
       await load();
     } catch (error) {
-      if (error.authRequired) showAuth(true);
+      if (error.code === 'password-required') showPassword();
+      else if (error.authRequired) showAuth(true);
       else {
         unlockForm.classList.remove('invalid');
         void unlockForm.offsetWidth;
@@ -669,5 +765,47 @@ export function initConnectionAuth({ showConnection, getHost, load }) {
       $('unlockSubmit').disabled = false;
     }
   };
-  return { showAuth, showLocked };
+  const passwordForm = $('passwordForm');
+  const passwordInput = $('passwordInput');
+  const showPassword = () => {
+    showConnection(t('login.title'));
+    passwordForm.classList.remove('invalid');
+    passwordInput.removeAttribute('aria-invalid');
+    $('passwordError').hidden = true;
+    $('passwordSubmit').disabled = false;
+    passwordForm.hidden = false;
+    setTimeout(() => passwordInput.focus(), 0);
+  };
+  passwordInput.oninput = () => {
+    passwordForm.classList.remove('invalid');
+    passwordInput.removeAttribute('aria-invalid');
+    $('passwordError').hidden = true;
+  };
+  passwordForm.onsubmit = async event => {
+    event.preventDefault();
+    if ($('passwordSubmit').disabled) return;
+    // Keyboards can send the same Hangul or accented letter as different code points.
+    const password = passwordInput.value.normalize('NFC');
+    if (!password) return;
+    const remember = $('passwordRemember').checked;
+    passwordInput.value = '';
+    $('passwordSubmit').disabled = true;
+    $('passwordError').hidden = true;
+    try {
+      await api('/api/login', 'POST', { password, remember });
+      showConnection(t('conn.connecting'));
+      await load();
+    } catch (error) {
+      void passwordForm.offsetWidth;
+      passwordForm.classList.add('invalid');
+      passwordInput.setAttribute('aria-invalid', 'true');
+      $('passwordError').textContent = error.message;
+      $('passwordError').hidden = false;
+      passwordInput.focus();
+    } finally {
+      $('passwordSubmit').disabled = false;
+    }
+  };
+  // Tailscale connections use the password, Direct Network ones the passcode.
+  return { showAuth: error => (error?.code === 'password-required' ? showPassword() : showAuth()), showLocked };
 }

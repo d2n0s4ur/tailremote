@@ -21,7 +21,8 @@ static void drawControl(int id) {
                                  : id == SectionLabel || id == PeersTitle    ? fmtMedium.Get()
                                  : id == DirectSubtitle || id == NoInterface ? fmtSmall.Get()
                                                                                         : fmtRegular.Get();
-        bool isErrHint = (id == HintLabel && model.url.empty() && !model.networkError.empty()) ||
+        bool isErrHint = (id == HintLabel && (!model.portOwner.empty() ||
+                                                 (model.url.empty() && !model.networkError.empty()))) ||
                          (id == DirectSubtitle && !model.directError.empty());
         COLORREF col = id == HostLabel || id == DirectTitle ? ink
                        : isErrHint                                                         ? warnOrange
@@ -115,6 +116,15 @@ static void drawControl(int id) {
             drawText(name, fmtSemiBold.Get(), pxf(8.0f), 0.0f, float(bw) - pxf(16.0f), float(bh), fg,
                      DWRITE_TEXT_ALIGNMENT_CENTER);
         }
+    } else if (id == TsPassword) {
+        // Orange until a password is set: without one, the whole tailnet can connect.
+        COLORREF fill = !enabled ? bg : pressed ? tint : hot ? btnHover : card;
+        fillRoundRect(0.0f, 0.0f, float(bw), float(bh), pxf(9.0f), fill, enabled && hot ? muted : line, 1.0f, 1.0f);
+        const COLORREF dot = !enabled ? muted : model.passwordSet ? good : warnOrange;
+        auto br = makeBrush(dot);
+        rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(pxf(16.0f), float(bh) * 0.5f), pxf(3.2f), pxf(3.2f)), br.Get());
+        drawText(controls[id].text, fmtSemiBold.Get(), pxf(27.0f), 0.0f, float(bw) - pxf(33.0f), float(bh),
+                 enabled ? ink : muted);
     } else if (id == DirResetBtn) {
         COLORREF fill = !enabled ? bg : pressed ? tint : hot ? btnHover : card;
         COLORREF edge = !enabled ? line : hot ? muted : line;
@@ -617,7 +627,7 @@ void paint() {
         rt->SetTransform(D2D1::Matrix3x2F::Identity());
         rt->PushAxisAlignedClip(D2D1::RectF(0, float(px(82)-scrollY), float(client.right),
                                             pxf(82 + cardH)-scrollY), D2D1_ANTIALIAS_MODE_ALIASED);
-        for (int id : {HostLabel, HintLabel, Copy, QR, TsOpenConsole, TsGetTailscale, TsCopyAiBtn, DirectTitle, DirToggle,
+        for (int id : {HostLabel, HintLabel, Copy, TsPassword, QR, TsOpenConsole, TsGetTailscale, TsCopyAiBtn, DirectTitle, DirToggle,
                        DirectSubtitle, DirCopyAiBtn, DirPortPill, DirAddrCombo, NoInterface, DirCopyBtn, DirResetBtn,
                        DirQrBtn})
             drawControl(id);

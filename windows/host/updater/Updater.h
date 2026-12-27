@@ -7,7 +7,10 @@
 
 namespace tv::updater {
 
-inline constexpr const wchar_t* kManifestUrl = L"https://updates.tailremote.com/latest.json";
+inline constexpr const wchar_t* kManifestUrl =
+    L"https://github.com/d2n0s4ur/tailremote/releases/latest/download/latest.json";
+// Updates are only announced; the user downloads and installs them from this page.
+inline constexpr const wchar_t* kReleasesUrl = L"https://github.com/d2n0s4ur/tailremote/releases/latest";
 
 struct UpdateInfo {
     std::string version;
@@ -114,7 +117,7 @@ bool isAuthenticodeSigned(const std::wstring& filePath);
 // Extracts the Authenticode signer subject fields from a signed PE file.
 SignerIdentity queryAuthenticodeSigner(const std::wstring& filePath);
 
-// Returns true if the candidate signer matches an official release publisher or the installed binary's signer.
+// Returns true if the candidate signer matches the installed binary's signer.
 bool isTrustedUpdatePublisher(const SignerIdentity& candidate, const SignerIdentity& installedSelf);
 
 // Returns true if the path has an executable payload extension (.exe, .com, .dll).
@@ -123,7 +126,7 @@ bool isExecutablePayloadPath(const std::wstring& filePath);
 // Verifies WinVerifyTrust signature and publisher pinning for an update binary.
 bool verifyTrustedUpdateBinary(const std::wstring& filePath, const SignerIdentity& installedSelf);
 
-// Checks https://updates.tailremote.com/latest.json for an update.
+// Checks kManifestUrl for an update.
 CheckResult checkForUpdates(const std::string& resolvedLang, bool manual,
                             const std::string& skippedVersion,
                             const std::wstring& manifestUrlOverride = L"");
@@ -136,7 +139,7 @@ ApplyResult downloadAndApplyUpdate(const UpdateInfo& info,
                                    const std::function<void(ApplyStage)>& onStage = nullptr,
                                    const std::function<void(double)>& onProgress = nullptr);
 
-// Entry point for `TailRemote.exe --apply-update <sourceDir> <targetDir> <relaunchPanel> <panelPid>`.
+// Entry point for `PeerSeat.exe --apply-update <sourceDir> <targetDir> <relaunchPanel> <panelPid>`.
 int runApplyUpdate(const std::vector<std::wstring>& args);
 
 } // namespace tv::updater

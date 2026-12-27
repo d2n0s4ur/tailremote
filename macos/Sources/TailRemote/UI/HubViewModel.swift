@@ -36,6 +36,7 @@ struct HubState: Equatable {
     let aiCopiedTarget: AICopyTarget?
     let updaterState: AppUpdater.State
     let appVersion: String
+    var passwordSet = false
 
     static func activeDirectIP(
         enabled: Bool,
@@ -153,6 +154,9 @@ final class HubViewModel {
     }
     var copied = false {
         didSet { if copied != oldValue { notifyChange() } }
+    }
+    var passwordSet = false {
+        didSet { if passwordSet != oldValue { notifyChange() } }
     }
     var directEnabled = false {
         didSet { if directEnabled != oldValue { notifyChange() } }
@@ -273,7 +277,8 @@ final class HubViewModel {
             shareTab: shareTab,
             aiCopiedTarget: aiCopiedTarget,
             updaterState: updater.state,
-            appVersion: updater.currentVersion
+            appVersion: updater.currentVersion,
+            passwordSet: passwordSet
         )
     }
 
@@ -301,6 +306,7 @@ final class HubViewModel {
             remoteURL = host.access?.url.absoluteString
             networkError = host.networkError
             displayError = host.displayError
+            passwordSet = host.passwords?.required ?? false
             if let status {
                 screenRecording = status.screenRecording
                 accessibility = status.accessibility
@@ -480,7 +486,7 @@ final class HubViewModel {
                     self.directError = self.host.directError
                 }
             case .failure(let error):
-                NSLog("TailRemote Direct Network: %@", error.localizedDescription)
+                NSLog("PeerSeat Direct Network: %@", error.localizedDescription)
                 self.directError = error.localizedDescription
             }
             self.drainDirectEnabled()
@@ -490,7 +496,7 @@ final class HubViewModel {
     func rotateDirectToken() {
         host.updateDirect(rotateToken: true) { [weak self] result in
             if case .failure(let error) = result {
-                NSLog("TailRemote Direct Network: %@", error.localizedDescription)
+                NSLog("PeerSeat Direct Network: %@", error.localizedDescription)
             }
             self?.refreshLocal()
         }
@@ -503,6 +509,15 @@ final class HubViewModel {
             case .success: completion(nil)
             case .failure(let error): completion(error.localizedDescription)
             }
+        }
+    }
+
+    /// Nil removes the password.
+    func setPassword(_ password: String?, completion: @escaping @MainActor (Bool) -> Void) {
+        Task { @MainActor [weak self, host] in
+            let saved = await host.setPassword(password)
+            self?.refreshLocal()
+            completion(saved)
         }
     }
 
@@ -568,7 +583,7 @@ final class HubViewModel {
         case remoteUnlock
 
         var logLabel: String {
-            self == .launchAtLogin ? "TailRemote login item" : "TailRemote daemon"
+            self == .launchAtLogin ? "PeerSeat login item" : "PeerSeat daemon"
         }
         var alertTag: String {
             self == .launchAtLogin ? "launch-at-login-error" : "remote-unlock-error"
@@ -746,7 +761,7 @@ final class HubViewModel {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 4.0, execute: work)
                 case .failure(let error):
                     let raw = error.localizedDescription
-                    let key = (raw.contains("no online TailRemote peer") || raw.contains("Not on "))
+                    let key = (raw.contains("no online PeerSeat peer") || raw.contains("Not on "))
                         ? "devices.wakeNoRelay"
                         : "devices.wakeFailed"
                     let msg = AppLanguage.shared.t(key)

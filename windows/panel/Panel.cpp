@@ -45,7 +45,7 @@ int width = 520, height = 434;
 std::optional<QrCode> qr;
 
 static std::vector<int> focusOrder() {
-    std::vector<int> order{TabTailscale, TabDirect, WinMinBtn, WinCloseBtn, Copy, TsOpenConsole, TsGetTailscale,
+    std::vector<int> order{TabTailscale, TabDirect, WinMinBtn, WinCloseBtn, Copy, TsPassword, TsOpenConsole, TsGetTailscale,
                            TsCopyAiBtn, DirPortPill, DirToggle, DirCopyAiBtn, DirAddrCombo, DirCopyBtn, DirResetBtn};
     for (int id = FirstPeer; id < int(controls.size()); ++id) order.push_back(id);
     order.insert(order.end(), {FooterVersion, RemoteUnlock, Login});
@@ -90,17 +90,7 @@ static void syncPeerNameTooltip(int idx) {
 }
 
 void openTroubleshootingDocs() {
-    const wchar_t *path = L"/docs#troubleshooting";
-    if (model.language == "zh-Hans") path = L"/zh/docs#troubleshooting";
-    else if (model.language == "zh-Hant") path = L"/zh-tw/docs#troubleshooting";
-    else if (model.language == "ja") path = L"/ja/docs#troubleshooting";
-    else if (model.language == "ko") path = L"/ko/docs#troubleshooting";
-    else if (model.language == "de") path = L"/de/docs#troubleshooting";
-    else if (model.language == "fr") path = L"/fr/docs#troubleshooting";
-    else if (model.language == "es") path = L"/es/docs#troubleshooting";
-    else if (model.language == "pt") path = L"/pt/docs#troubleshooting";
-    std::wstring url = std::wstring(L"https://tailremote.com") + path;
-    openUrl(url);
+    openUrl(L"https://github.com/d2n0s4ur/tailremote/blob/main/SKILL.md");
 }
 
 static int hitControl(POINT pt) {
@@ -117,7 +107,7 @@ static int hitControl(POINT pt) {
 
 static LRESULT onCreate(HWND w) {
     window = w;
-    SetPropW(w, L"TailRemote.ApiPort", reinterpret_cast<HANDLE>(static_cast<uintptr_t>(panel::apiPort())));
+    SetPropW(w, L"PeerSeat.ApiPort", reinterpret_cast<HANDLE>(static_cast<uintptr_t>(panel::apiPort())));
     dpi = GetDpiForWindow(w);
     ensureD2D();
     colors();
@@ -131,7 +121,7 @@ static LRESULT onCreate(HWND w) {
     DwmExtendFrameIntoClientArea(w, &margins);
     tooltipHwnd = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr, WS_POPUP | TTS_ALWAYSTIP,
                                   0, 0, 0, 0, w, nullptr, GetModuleHandleW(nullptr), nullptr);
-    for (int id : {int(RemoteUnlock), int(DirPortPill), int(DirResetBtn), int(FooterVersion), int(kPeerNameTooltipId)}) {
+    for (int id : {int(RemoteUnlock), int(TsPassword), int(DirPortPill), int(DirResetBtn), int(FooterVersion), int(kPeerNameTooltipId)}) {
         TOOLINFOW tool{sizeof tool};
         tool.uFlags = TTF_SUBCLASS;
         tool.hwnd = w;
@@ -417,11 +407,13 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM a, LPARAM b) {
     case WM_TIMER:
         return handlePanelTimer(w, a);
     case WM_DESTROY:
-        RemovePropW(w, L"TailRemote.ApiPort");
+        RemovePropW(w, L"PeerSeat.ApiPort");
         for (UINT_PTR tid : {1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u, 9u, 11u, 12u, 13u, 14u})
             KillTimer(w, tid);
         if (portWindow && IsWindow(portWindow))
             DestroyWindow(portWindow);
+        if (passwordWindow && IsWindow(passwordWindow))
+            DestroyWindow(passwordWindow);
         if (vddWindow && IsWindow(vddWindow))
             DestroyWindow(vddWindow);
         if (tooltipHwnd && IsWindow(tooltipHwnd))
@@ -452,8 +444,8 @@ int runPanel(HINSTANCE instance, std::wstring_view argStr, int show) {
         startupShowVddGuide = true;
 
     std::wstring mutexName = panel::isIsolated()
-        ? (L"Local\\TailRemote.NativePanel." + std::to_wstring(panel::apiPort()))
-        : L"Local\\TailRemote.NativePanel";
+        ? (L"Local\\PeerSeat.NativePanel." + std::to_wstring(panel::apiPort()))
+        : L"Local\\PeerSeat.NativePanel";
     HANDLE mutex = CreateMutexW(nullptr, FALSE, mutexName.c_str());
     if (!mutex)
         return 1;
@@ -484,6 +476,9 @@ int runPanel(HINSTANCE instance, std::wstring_view argStr, int show) {
     wc.lpfnWndProc = portProc;
     wc.lpszClassName = portClass;
     RegisterClassW(&wc);
+    wc.lpfnWndProc = passwordProc;
+    wc.lpszClassName = passwordClass;
+    RegisterClassW(&wc);
     wc.lpfnWndProc = vddProc;
     wc.lpszClassName = vddClass;
     RegisterClassW(&wc);
@@ -496,7 +491,7 @@ int runPanel(HINSTANCE instance, std::wstring_view argStr, int show) {
     RECT work{};
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
     auto w = CreateWindowExW(
-        0, mainClass, L"TailRemote",
+        0, mainClass, L"PeerSeat",
         WS_OVERLAPPEDWINDOW & ~WS_MAXIMIZEBOX,
         CW_USEDEFAULT, CW_USEDEFAULT, std::min<int>(initW, work.right - work.left),
         std::min<int>(initH, work.bottom - work.top), nullptr, nullptr, instance, nullptr);
@@ -536,6 +531,18 @@ int runPanel(HINSTANCE instance, std::wstring_view argStr, int show) {
                 continue;
             }
         }
+        if (passwordWindow && (msg.hwnd == passwordWindow || IsChild(passwordWindow, msg.hwnd)) &&
+            msg.message == WM_KEYDOWN) {
+            if (msg.wParam == VK_ESCAPE) {
+                DestroyWindow(passwordWindow);
+                continue;
+            }
+            // Enter on the Remove button must not save.
+            if (msg.wParam == VK_RETURN && msg.hwnd != dialogs.passwordRemoveBtn) {
+                savePasswordFromPopover();
+                continue;
+            }
+        }
         if (vddWindow && (msg.hwnd == vddWindow || IsChild(vddWindow, msg.hwnd)) &&
             msg.message == WM_KEYDOWN && msg.wParam == VK_ESCAPE && !vddBusy) {
             DestroyWindow(vddWindow);
@@ -547,6 +554,7 @@ int runPanel(HINSTANCE instance, std::wstring_view argStr, int show) {
             continue;
         }
         if (!(portWindow && IsDialogMessageW(portWindow, &msg)) &&
+            !(passwordWindow && IsDialogMessageW(passwordWindow, &msg)) &&
             !(vddWindow && IsDialogMessageW(vddWindow, &msg))) {
             TranslateMessage(&msg);
             DispatchMessageW(&msg);

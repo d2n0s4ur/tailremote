@@ -64,7 +64,7 @@ ShareTab loadShareTab() {
         return ShareTab::Tailscale;
     wchar_t buf[32]{};
     DWORD sz = sizeof buf;
-    if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\TailRemote", L"ShareTab", RRF_RT_REG_SZ, nullptr, buf, &sz) ==
+    if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\PeerSeat", L"ShareTab", RRF_RT_REG_SZ, nullptr, buf, &sz) ==
             ERROR_SUCCESS &&
         _wcsicmp(buf, L"direct") == 0)
         return ShareTab::Direct;
@@ -75,7 +75,7 @@ void saveShareTab(ShareTab tab) {
     if (panel::isIsolated())
         return;
     const wchar_t *val = tab == ShareTab::Direct ? L"direct" : L"tailscale";
-    RegSetKeyValueW(HKEY_CURRENT_USER, L"Software\\TailRemote", L"ShareTab", REG_SZ, val,
+    RegSetKeyValueW(HKEY_CURRENT_USER, L"Software\\PeerSeat", L"ShareTab", REG_SZ, val,
                     DWORD((wcslen(val) + 1) * sizeof(wchar_t)));
 }
 
@@ -158,6 +158,15 @@ static TsLinkLayout computeTsLinkLayout() {
     return out;
 }
 
+// The port conflict text explains what to do, so it may take several lines.
+static int portHintWidthDip() { return std::max(24, tsVisibleRightEdgeDip() - 88); }
+static int portHintHeightDip() {
+    const float scale = float(dpi * textScale) / 9600.0f;
+    if (!fmtRegular || scale <= 0.0f) return 18;
+    return std::max(18, int(std::ceil(measureWrappedTextHeight(controls[HintLabel].text, fmtRegular.Get(),
+                                                               pxf(float(portHintWidthDip()))) / scale)) + 2);
+}
+
 bool isTailscaleUnexpectedError() {
     if (!model.url.empty() || model.networkError.empty() || isTailscaleHttpsRequired())
         return false;
@@ -170,6 +179,8 @@ float desiredCardHeight() {
     if (shareTab == ShareTab::Tailscale) {
         if (!model.url.empty())
             return 120.0f;
+        if (!model.portOwner.empty())
+            return std::max(72.0f, float(36 + portHintHeightDip() + 16));
         if (isTailscaleNotInstalled()) {
             TsLinkLayout l = computeTsLinkLayout();
             return l.wrapped ? std::max(90.0f, float(l.linkYOffset + l.linkH + 16)) : 72.0f;
@@ -290,6 +301,12 @@ void layout() {
     putScrollable(Copy, 36, cardTop + 69, 116, 34);
     putScrollable(QR, width - 36 - 88, cardTop + 16, 88, 88);
     {
+        const float scaleF = float(dpi * textScale) / 9600.0f;
+        const int right = compact() ? width - 36 : width - 36 - 88 - 12;
+        const int want = int(std::ceil(measureTextWidth(controls[TsPassword].text, fmtSemiBold.Get()) / scaleF)) + 42;
+        putScrollable(TsPassword, 160, cardTop + 69, std::clamp(want, 80, std::max(80, right - 160)), 34);
+    }
+    {
         float scaleF = float(dpi * textScale) / 9600.0f;
         for (int id : {TsOpenConsole, TsCopyAiBtn}) {
             int buttonW = std::clamp(
@@ -297,7 +314,10 @@ void layout() {
                 std::max(116, width - 72));
             putScrollable(id, 36, cardTop + 68, buttonW, 32);
         }
-        if (isTailscaleNotInstalled() && fmtRegular) {
+        if (!model.portOwner.empty() && fmtRegular) {
+            putScrollable(HintLabel, 88, cardTop + 36, portHintWidthDip(), portHintHeightDip());
+            putScrollable(TsGetTailscale, 0, 0, 0, 0);
+        } else if (isTailscaleNotInstalled() && fmtRegular) {
             TsLinkLayout l = computeTsLinkLayout();
             putScrollable(HintLabel, 88, cardTop + 36, l.hintW, l.hintH);
             putScrollable(TsGetTailscale, l.linkX, cardTop + l.linkYOffset, l.linkW, l.linkH);
@@ -347,7 +367,7 @@ void layout() {
     put(RemoteUnlock, unlockX, height - 35, unlockW, 24);
     put(Login, loginX, height - 35, loginW, 24);
 
-    for (int id : {RemoteUnlock, DirPortPill, DirResetBtn, FooterVersion}) {
+    for (int id : {RemoteUnlock, TsPassword, DirPortPill, DirResetBtn, FooterVersion}) {
         TOOLINFOW tool{sizeof tool};
         tool.hwnd = window;
         tool.uId = id;
@@ -387,6 +407,7 @@ struct RenderCache {
     std::wstring footerTooltip;
     bool login = false;
     bool remoteUnlock = false;
+    bool passwordSet = false;
     bool fastPoll = false;
     size_t peerCount = 0;
     bool tsAiCopied = false;
@@ -418,7 +439,8 @@ void render(bool forceLayout) {
     bool needLayout = forceLayout || !c.initialized;
     bool needHeaderRedraw = false;
 
-    if (!c.initialized || c.language != model.language) {
+    const bool langChanged = !c.initialized || c.language != model.language;
+    if (langChanged) {
         c.language = model.language;
         appliedLanguage = model.language;
         fonts();
@@ -453,6 +475,8 @@ void render(bool forceLayout) {
     std::wstring hintText;
     if (!hasFetched)
         hintText = T(tv::i18n::Key::HintStartingHost);
+    else if (!model.portOwner.empty())
+        hintText = tv::i18n::format(T(tv::i18n::Key::HintPortInUse), L"{app}", model.portOwner);
     else if (!model.reachable)
         hintText = T(tv::i18n::Key::HintWaitingHost);
     else if (!model.url.empty() && !model.displays)
@@ -471,9 +495,10 @@ void render(bool forceLayout) {
         hintText = T(tv::i18n::Key::HintConnectingTailscale);
     set(HintLabel, hintText);
 
-    const bool nextErrHint = model.url.empty() && !model.networkError.empty();
+    const bool nextErrHint = !model.portOwner.empty() || (model.url.empty() && !model.networkError.empty());
     if (nextErrHint != c.errHint) {
         c.errHint = nextErrHint;
+        needLayout = true;
         invalidateControl(HintLabel);
     }
 
@@ -497,6 +522,16 @@ void render(bool forceLayout) {
     showIfChanged(HostLabel, showTs);
     showIfChanged(HintLabel, showTs);
     showIfChanged(Copy, showTs && !model.url.empty());
+    set(TsPassword, T(model.passwordSet ? tv::i18n::Key::PasswordOnBtn : tv::i18n::Key::PasswordSetBtn));
+    if (!c.initialized || model.passwordSet != c.passwordSet || langChanged) {
+        c.passwordSet = model.passwordSet;
+        updateTooltipText(TsPassword, T(model.passwordSet ? tv::i18n::Key::PasswordChangeHint
+                                                          : tv::i18n::Key::PasswordOffTooltip));
+        invalidateControl(TsPassword);
+        needLayout = true;
+    }
+    showIfChanged(TsPassword, showTs && !model.url.empty());
+    enableIfChanged(TsPassword, model.reachable);
     showIfChanged(QR, showTs && !model.url.empty() && !compact() && qr.has_value());
     enableIfChanged(Copy, !model.url.empty());
     enableIfChanged(QR, !model.url.empty());

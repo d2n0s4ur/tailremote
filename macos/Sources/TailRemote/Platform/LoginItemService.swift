@@ -18,7 +18,7 @@ enum LoginItemService {
                 }
                 registered = true
             } catch {
-                NSLog("TailRemote login item: %@", error.localizedDescription)
+                NSLog("PeerSeat login item: %@", error.localizedDescription)
             }
             let didRegister = registered
             PlatformStatusCache.shared.invalidate()

@@ -10,26 +10,8 @@ on:
         description: 'Release notes (English default)'
         required: false
         default: ''
-      signing_policy:
-        description: 'SignPath policy (test-signing builds Windows artifacts without publishing)'
-        type: choice
-        options:
-          - test-signing
-          - release-signing
-        default: test-signing
-      windows_signing:
-        description: 'Windows code signing mode (external hardware signing or SignPath.io)'
-        type: choice
-        options:
-          - external
-          - signpath
-        default: external
-      publish_cloudflare:
-        description: 'Upload fallback binaries to Cloudflare R2'
-        type: boolean
-        default: true
       draft:
-        description: 'Create GitHub Release as a draft (e.g. before swapping in signed Windows binaries)'
+        description: 'Create the GitHub Release as a draft to review before publishing'
         type: boolean
         default: true
 
@@ -46,58 +28,24 @@ jobs:
     outputs:
       version: ${{ steps.v.outputs.version }}
       tag: ${{ steps.v.outputs.tag }}
-      signing_policy: ${{ steps.v.outputs.signing_policy }}
-      windows_signing: ${{ steps.v.outputs.windows_signing }}
       draft: ${{ steps.v.outputs.draft }}
-      publish_cloudflare: ${{ steps.v.outputs.publish_cloudflare }}
     steps:
       - id: v
         shell: bash
         env:
           INPUT_VERSION: ${{ inputs.version }}
-          INPUT_SIGNING_POLICY: ${{ inputs.signing_policy }}
-          INPUT_WINDOWS_SIGNING: ${{ inputs.windows_signing }}
           INPUT_DRAFT: ${{ inputs.draft }}
-          INPUT_PUBLISH_CLOUDFLARE: ${{ inputs.publish_cloudflare }}
         run: |
-          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
-            RAW="$INPUT_VERSION"
-            POLICY="$INPUT_SIGNING_POLICY"
-            WIN_SIGNING="${INPUT_WINDOWS_SIGNING:-external}"
-            DRAFT="$INPUT_DRAFT"
-            PUBLISH_CF="$INPUT_PUBLISH_CLOUDFLARE"
-          else
-            RAW="${GITHUB_REF_NAME}"
-            POLICY="release-signing"
-            WIN_SIGNING="external"
-            DRAFT="true"
-            PUBLISH_CF="false"
-          fi
-          if [[ "$WIN_SIGNING" != "external" && "$WIN_SIGNING" != "signpath" ]]; then
-            echo "::error::Invalid windows_signing mode: ${WIN_SIGNING}"
+          VERSION="${INPUT_VERSION#v}"
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Version must look like 1.2.3 (got: ${VERSION})"
             exit 1
           fi
-          if [[ "$WIN_SIGNING" == "external" ]]; then
-            if [[ "$POLICY" == "release-signing" && "$DRAFT" != "true" ]]; then
-              echo "::error::Refusing non-draft release when windows_signing is 'external'. Keep draft=true until signed Windows binaries are uploaded."
-              exit 1
-            fi
-            DRAFT="true"
-            if [[ "$PUBLISH_CF" == "true" ]]; then
-              echo "::notice::Disabling Cloudflare publish while windows_signing is 'external'."
-              PUBLISH_CF="false"
-            fi
-          fi
-          VERSION="${RAW#v}"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
-          echo "signing_policy=${POLICY}" >> "$GITHUB_OUTPUT"
-          echo "windows_signing=${WIN_SIGNING}" >> "$GITHUB_OUTPUT"
-          echo "draft=${DRAFT}" >> "$GITHUB_OUTPUT"
-          echo "publish_cloudflare=${PUBLISH_CF}" >> "$GITHUB_OUTPUT"
+          echo "draft=${INPUT_DRAFT}" >> "$GITHUB_OUTPUT"
 
   build-macos:
-    if: needs.meta.outputs.signing_policy == 'release-signing'
     needs: meta
     runs-on: macos-26
     steps:
@@ -120,14 +68,14 @@ jobs:
           /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${{ needs.meta.outputs.version }}" macos/Packaging/Info.plist
           /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${{ needs.meta.outputs.version }}" macos/Packaging/Info.plist
 
-      - name: Import Apple Developer ID certificate
+      - name: Import self-signed code signing certificate
         env:
           MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
           MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
-          KEYCHAIN_PASSWORD: ${{ secrets.MACOS_KEYCHAIN_PASSWORD || 'tailremote-ci-temp' }}
+          KEYCHAIN_PASSWORD: ${{ secrets.MACOS_KEYCHAIN_PASSWORD || 'peerseat-ci-temp' }}
         run: |
           if [[ -z "$MACOS_CERT_P12" || -z "$MACOS_CERT_PASSWORD" ]]; then
-            echo "::error::Missing required macOS signing secrets (MACOS_CERT_P12 / MACOS_CERT_PASSWORD)."
+            echo "::error::Missing macOS signing secrets (MACOS_CERT_P12 / MACOS_CERT_PASSWORD). Create them with macos/create-signing-cert.sh."
             exit 1
           fi
           KEYCHAIN_PATH="$RUNNER_TEMP/build.keychain-db"
@@ -140,23 +88,9 @@ jobs:
           security list-keychain -d user -s "$KEYCHAIN_PATH"
           security default-keychain -d user -s "$KEYCHAIN_PATH"
           security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
-          rm -f "$CERT_PATH"
-
-      - name: Store Apple notarytool profile
-        env:
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
-        run: |
-          if [[ -z "$APPLE_ID" || -z "$APPLE_TEAM_ID" || -z "$APPLE_APP_PASSWORD" ]]; then
-            echo "::error::Missing required Apple notarization secrets (APPLE_ID / APPLE_TEAM_ID / APPLE_APP_PASSWORD)."
-            exit 1
-          fi
-          xcrun notarytool store-credentials tailremote-ci \
-            --apple-id "$APPLE_ID" \
-            --team-id "$APPLE_TEAM_ID" \
-            --password "$APPLE_APP_PASSWORD"
-          echo "NOTARY_PROFILE=tailremote-ci" >> "$GITHUB_ENV"
+          security find-certificate -c "PeerSeat Self-Signed" -p "$KEYCHAIN_PATH" > "$RUNNER_TEMP/cert.pem"
+          sudo security add-trusted-cert -d -r trustRoot -p codeSign -k /Library/Keychains/System.keychain "$RUNNER_TEMP/cert.pem"
+          rm -f "$CERT_PATH" "$RUNNER_TEMP/cert.pem"
 
       - name: Cache Mbed TLS (macOS arm64)
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
@@ -189,17 +123,17 @@ jobs:
         run: |
           ./tailrtc/scripts/build_mbedtls_min.sh
           TAILREMOTE_UI_TEST=1 ./macos/build.sh --release
-          python3 tests/macos/ui_smoke_fuzz.py --app macos/.build/TailRemote.app
+          python3 tests/macos/ui_smoke_fuzz.py --app macos/.build/PeerSeat.app
 
       - name: Build and package macOS app
         env:
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          SELF_SIGNED: '1'
         run: ./macos/release.sh
 
       - name: macOS Release smoke gate
         run: |
-          BIN="macos/.build/TailRemote.app/Contents/MacOS/TailRemote"
-          LOG="${RUNNER_TEMP:-/tmp}/tailremote-smoke.log"
+          BIN="macos/.build/PeerSeat.app/Contents/MacOS/PeerSeat"
+          LOG="${RUNNER_TEMP:-/tmp}/peerseat-smoke.log"
           OBJC_META=$(otool -ov "$BIN")
           for sym in HubWindow MainWindowController; do
             if ! grep -q "$sym" <<<"$OBJC_META"; then
@@ -215,7 +149,7 @@ jobs:
             STATUS=0
             wait "$PID" || STATUS=$?
             cat "$LOG" || true
-            echo "::error::TailRemote exited prematurely during launch smoke test (status ${STATUS})."
+            echo "::error::PeerSeat exited prematurely during launch smoke test (status ${STATUS})."
             exit 1
           fi
           kill -TERM "$PID"
@@ -228,9 +162,9 @@ jobs:
 
       - name: macOS size ledger
         run: |
-          DMG="macos/dist/TailRemote-${{ needs.meta.outputs.version }}-arm64.dmg"
-          APP="macos/.build/TailRemote.app"
-          BIN_BYTES=$(stat -f%z "$APP/Contents/MacOS/TailRemote")
+          DMG="macos/dist/PeerSeat-${{ needs.meta.outputs.version }}-arm64.dmg"
+          APP="macos/.build/PeerSeat.app"
+          BIN_BYTES=$(stat -f%z "$APP/Contents/MacOS/PeerSeat")
           WEB_BYTES=$(find "$APP/Contents/Resources/Web" -type f -exec stat -f%z {} + | awk '{s+=$1} END {print s+0}')
           DMG_BYTES=$(stat -f%z "$DMG")
           {
@@ -238,7 +172,7 @@ jobs:
             echo "| Segment | Bytes | KB |"
             echo "| --- | ---: | ---: |"
             awk -v b="$BIN_BYTES" -v w="$WEB_BYTES" -v d="$DMG_BYTES" 'BEGIN {
-              printf "| Binary (`TailRemote`) | %d | %.1f |\n", b, b/1000
+              printf "| Binary (`PeerSeat`) | %d | %.1f |\n", b, b/1000
               printf "| Web assets | %d | %.1f |\n", w, w/1000
               printf "| Installer (`.dmg`) | %d | %.1f |\n", d, d/1000
             }'
@@ -249,9 +183,9 @@ jobs:
           name: macos-arm64
           if-no-files-found: error
           path: |
-            macos/dist/TailRemote-${{ needs.meta.outputs.version }}-arm64.zip
-            macos/dist/TailRemote-${{ needs.meta.outputs.version }}-arm64.tar.xz
-            macos/dist/TailRemote-${{ needs.meta.outputs.version }}-arm64.dmg
+            macos/dist/PeerSeat-${{ needs.meta.outputs.version }}-arm64.zip
+            macos/dist/PeerSeat-${{ needs.meta.outputs.version }}-arm64.tar.xz
+            macos/dist/PeerSeat-${{ needs.meta.outputs.version }}-arm64.dmg
 
   build-windows:
     needs: meta
@@ -296,15 +230,15 @@ jobs:
       - name: Windows Release GUI smoke & deterministic fuzzer
         shell: pwsh
         run: |
-          $exe = Join-Path $env:LOCALAPPDATA 'TailRemoteBuild\build-x64\Release\TailRemote.exe'
+          $exe = Join-Path $env:LOCALAPPDATA 'TailRemoteBuild\build-x64\Release\PeerSeat.exe'
           ./tests/gui/windows_panel_render.ps1 -ExePath $exe -CaptureDirectory (Join-Path $env:RUNNER_TEMP 'panel-render')
 
       - name: Windows size ledger
         shell: pwsh
         run: |
-          $setup = "dist/TailRemote-${{ needs.meta.outputs.version }}-windows-x64-setup.exe"
+          $setup = "dist/PeerSeat-${{ needs.meta.outputs.version }}-windows-x64-setup.exe"
           $setupBytes = (Get-Item -LiteralPath $setup).Length
-          $zip = "dist/TailRemote-${{ needs.meta.outputs.version }}-windows-x64.zip"
+          $zip = "dist/PeerSeat-${{ needs.meta.outputs.version }}-windows-x64.zip"
           $zipBytes = (Get-Item -LiteralPath $zip).Length
           @(
             "### Windows Size Ledger"
@@ -314,60 +248,16 @@ jobs:
             ("| Portable (`.zip`) | {0} | {1:F1} |" -f $zipBytes, ($zipBytes / 1000.0))
           ) | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
 
-      - name: Check SignPath secrets
-        if: needs.meta.outputs.windows_signing == 'signpath'
-        shell: pwsh
-        env:
-          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
-          SIGNPATH_ORGANIZATION_ID: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
-        run: |
-          if (-not $env:SIGNPATH_API_TOKEN -or -not $env:SIGNPATH_ORGANIZATION_ID) {
-            throw 'SIGNPATH_API_TOKEN and SIGNPATH_ORGANIZATION_ID are required.'
-          }
-
       - name: Upload unsigned Windows artifacts
-        id: unsigned_windows_artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: windows-x64-unsigned
           path: |
-            dist/TailRemote-${{ needs.meta.outputs.version }}-windows-x64.zip
-            dist/TailRemote-${{ needs.meta.outputs.version }}-windows-x64-setup.exe
-          if-no-files-found: error
-
-      - name: Submit Windows artifacts to SignPath.io
-        if: needs.meta.outputs.windows_signing == 'signpath'
-        uses: signpath/github-action-submit-signing-request@c92b958760219087e01f8d67a1669ed57afe2627 # v2.3
-        with:
-          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
-          organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
-          project-slug: ${{ secrets.SIGNPATH_PROJECT_SLUG || 'tailremote' }}
-          signing-policy-slug: ${{ needs.meta.outputs.signing_policy }}
-          artifact-configuration-slug: windows-zip
-          github-artifact-id: ${{ steps.unsigned_windows_artifact.outputs.artifact-id }}
-          wait-for-completion: true
-          output-artifact-directory: dist-signed
-
-      - name: Signed Windows installer size ledger
-        if: needs.meta.outputs.windows_signing == 'signpath'
-        shell: pwsh
-        run: |
-          $setup = 'dist-signed/TailRemote-${{ needs.meta.outputs.version }}-windows-x64-setup.exe'
-          $setupBytes = (Get-Item -LiteralPath $setup).Length
-          "Signed Windows setup.exe: $setupBytes bytes." >> $env:GITHUB_STEP_SUMMARY
-
-      - name: Upload signed Windows artifacts
-        if: needs.meta.outputs.windows_signing == 'signpath'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: windows-x64
-          path: |
-            dist-signed/TailRemote-${{ needs.meta.outputs.version }}-windows-x64.zip
-            dist-signed/TailRemote-${{ needs.meta.outputs.version }}-windows-x64-setup.exe
+            dist/PeerSeat-${{ needs.meta.outputs.version }}-windows-x64.zip
+            dist/PeerSeat-${{ needs.meta.outputs.version }}-windows-x64-setup.exe
           if-no-files-found: error
 
   build-linux-arch:
-    if: needs.meta.outputs.signing_policy == 'release-signing'
     needs: meta
     runs-on: ubuntu-latest
     container: archlinux:base-devel
@@ -379,13 +269,13 @@ jobs:
           pacman -Syu --noconfirm --needed \
             cmake ninja pkgconf libdrm wayland wayland-protocols libpipewire libei wl-clipboard \
             curl openssl bzip2 tar zstd python nodejs npm x264
-          npm install --prefix /opt/tailremote-esbuild --no-save --ignore-scripts "esbuild@${ESBUILD_VERSION}" terser@5.44.1
-          ESBUILD_BIN="/opt/tailremote-esbuild/node_modules/@esbuild/linux-x64/bin/esbuild"
+          npm install --prefix /opt/peerseat-esbuild --no-save --ignore-scripts "esbuild@${ESBUILD_VERSION}" terser@5.44.1
+          ESBUILD_BIN="/opt/peerseat-esbuild/node_modules/@esbuild/linux-x64/bin/esbuild"
           [[ -x "$ESBUILD_BIN" ]] || { echo "::error::Pinned esbuild binary not found at $ESBUILD_BIN"; exit 1; }
           ACTUAL_VER="$("$ESBUILD_BIN" --version)"
           [[ "$ACTUAL_VER" == "$ESBUILD_VERSION" ]] || { echo "::error::Expected esbuild ${ESBUILD_VERSION}, got ${ACTUAL_VER}"; exit 1; }
-          ESBUILD_DIR=/opt/tailremote-esbuild
-          chmod -R a+rX /opt/tailremote-esbuild
+          ESBUILD_DIR=/opt/peerseat-esbuild
+          chmod -R a+rX /opt/peerseat-esbuild
           echo "ESBUILD_PATH=$ESBUILD_BIN" >> "$GITHUB_ENV"
           echo "TERSER_PATH=$ESBUILD_DIR/node_modules/.bin/terser" >> "$GITHUB_ENV"
 
@@ -395,25 +285,24 @@ jobs:
         run: |
           PKGVER="${VERSION//-/_}"
           useradd -m builder
-          WORK_DIR="/tmp/tailremote-arch-pkg"
+          WORK_DIR="/tmp/peerseat-arch-pkg"
           mkdir -p "$WORK_DIR" dist
-          cp linux/packaging/arch/PKGBUILD linux/packaging/arch/tailremote.install "$WORK_DIR/"
+          cp linux/packaging/arch/PKGBUILD linux/packaging/arch/peerseat.install "$WORK_DIR/"
           sed -i "s/^pkgver=.*/pkgver=${PKGVER}/" "$WORK_DIR/PKGBUILD"
           chown -R builder:builder "$WORK_DIR"
           chmod -R a+rX "$PWD"
           echo 'COMPRESSZST=(zstd -c -T0 -19 -)' >> /etc/makepkg.conf
           su - builder -c "cd '$WORK_DIR' && TAILREMOTE_SRC_DIR='$PWD' ESBUILD_PATH='$ESBUILD_PATH' ESBUILD_VERSION='$ESBUILD_VERSION' makepkg -f --noconfirm"
-          cp "$WORK_DIR"/tailremote-*.pkg.tar.zst dist/
+          cp "$WORK_DIR"/peerseat-*.pkg.tar.zst dist/
           ls -lh dist/
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: linux-arch-x86_64
-          path: dist/tailremote-*.pkg.tar.zst
+          path: dist/peerseat-*.pkg.tar.zst
           if-no-files-found: error
 
   build-linux-deb:
-    if: needs.meta.outputs.signing_policy == 'release-signing'
     needs: meta
     strategy:
       fail-fast: false
@@ -460,7 +349,7 @@ jobs:
       - name: Build Debian package
         run: |
           ./linux/packaging/deb/build-deb.sh \
-            --binary build-linux/tailremote \
+            --binary build-linux/peerseat \
             --version "${{ needs.meta.outputs.version }}" \
             --arch "${{ matrix.arch }}" \
             --out-dir dist
@@ -468,7 +357,7 @@ jobs:
 
       - name: Linux .deb size ledger
         run: |
-          DEB="dist/tailremote_${{ needs.meta.outputs.version }}_${{ matrix.arch }}.deb"
+          DEB="dist/peerseat_${{ needs.meta.outputs.version }}_${{ matrix.arch }}.deb"
           DEB_BYTES=$(stat -c%s "$DEB")
           {
             echo "### Linux .deb Size Ledger (${{ matrix.arch }})"
@@ -480,11 +369,10 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: linux-deb-${{ matrix.arch }}
-          path: dist/tailremote_*.deb
+          path: dist/peerseat_*.deb
           if-no-files-found: error
 
   publish:
-    if: needs.meta.outputs.signing_policy == 'release-signing'
     needs: [meta, build-macos, build-windows, build-linux-arch, build-linux-deb]
     runs-on: ubuntu-latest
     permissions:
@@ -501,10 +389,9 @@ jobs:
           path: release-artifacts
 
       - name: Download final Windows artifacts
-        if: needs.meta.outputs.windows_signing == 'signpath'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: windows-x64
+          name: windows-x64-unsigned
           path: release-artifacts
 
       - name: Download final Linux Arch artifacts
@@ -529,41 +416,37 @@ jobs:
         run: |
           mkdir -p latest-aliases
           V="${{ needs.meta.outputs.version }}"
-          [[ -f "release-artifacts/TailRemote-${V}-arm64.dmg" ]] && cp "release-artifacts/TailRemote-${V}-arm64.dmg" "latest-aliases/TailRemote-arm64.dmg"
-          [[ -f "release-artifacts/TailRemote-${V}-arm64.zip" ]] && cp "release-artifacts/TailRemote-${V}-arm64.zip" "latest-aliases/TailRemote-arm64.zip"
-          [[ -f "release-artifacts/TailRemote-${V}-arm64.tar.xz" ]] && cp "release-artifacts/TailRemote-${V}-arm64.tar.xz" "latest-aliases/TailRemote-arm64.tar.xz"
-          [[ -f "release-artifacts/TailRemote-${V}-windows-x64-setup.exe" ]] && cp "release-artifacts/TailRemote-${V}-windows-x64-setup.exe" "latest-aliases/TailRemote-windows-x64-setup.exe"
-          [[ -f "release-artifacts/TailRemote-${V}-windows-x64.zip" ]] && cp "release-artifacts/TailRemote-${V}-windows-x64.zip" "latest-aliases/TailRemote-windows-x64.zip"
+          [[ -f "release-artifacts/PeerSeat-${V}-arm64.dmg" ]] && cp "release-artifacts/PeerSeat-${V}-arm64.dmg" "latest-aliases/PeerSeat-arm64.dmg"
+          [[ -f "release-artifacts/PeerSeat-${V}-arm64.zip" ]] && cp "release-artifacts/PeerSeat-${V}-arm64.zip" "latest-aliases/PeerSeat-arm64.zip"
+          [[ -f "release-artifacts/PeerSeat-${V}-arm64.tar.xz" ]] && cp "release-artifacts/PeerSeat-${V}-arm64.tar.xz" "latest-aliases/PeerSeat-arm64.tar.xz"
+          [[ -f "release-artifacts/PeerSeat-${V}-windows-x64-setup.exe" ]] && cp "release-artifacts/PeerSeat-${V}-windows-x64-setup.exe" "latest-aliases/PeerSeat-windows-x64-setup.exe"
+          [[ -f "release-artifacts/PeerSeat-${V}-windows-x64.zip" ]] && cp "release-artifacts/PeerSeat-${V}-windows-x64.zip" "latest-aliases/PeerSeat-windows-x64.zip"
           shopt -s nullglob
-          for pkg in release-artifacts/tailremote-*.pkg.tar.zst; do
-            cp "$pkg" "latest-aliases/tailremote-x86_64.pkg.tar.zst"
+          for pkg in release-artifacts/peerseat-*.pkg.tar.zst; do
+            cp "$pkg" "latest-aliases/peerseat-x86_64.pkg.tar.zst"
             break
           done
-          [[ -f "release-artifacts/tailremote_${V}_amd64.deb" ]] && cp "release-artifacts/tailremote_${V}_amd64.deb" "latest-aliases/tailremote-amd64.deb"
-          [[ -f "release-artifacts/tailremote_${V}_arm64.deb" ]] && cp "release-artifacts/tailremote_${V}_arm64.deb" "latest-aliases/tailremote-arm64.deb"
-          (cd release-artifacts && shopt -s nullglob && sha256sum TailRemote-* tailremote-*.pkg.tar.zst tailremote_*.deb > SHA256SUMS.txt)
-          (cd latest-aliases && shopt -s nullglob && for f in TailRemote-* tailremote-*; do sha256sum "$f" > "${f}.sha256"; done)
+          [[ -f "release-artifacts/peerseat_${V}_amd64.deb" ]] && cp "release-artifacts/peerseat_${V}_amd64.deb" "latest-aliases/peerseat-amd64.deb"
+          [[ -f "release-artifacts/peerseat_${V}_arm64.deb" ]] && cp "release-artifacts/peerseat_${V}_arm64.deb" "latest-aliases/peerseat-arm64.deb"
+          (cd release-artifacts && shopt -s nullglob && sha256sum PeerSeat-* peerseat-*.pkg.tar.zst peerseat_*.deb > SHA256SUMS.txt)
+          (cd latest-aliases && shopt -s nullglob && for f in PeerSeat-* peerseat-*; do sha256sum "$f" > "${f}.sha256"; done)
           ls -la release-artifacts latest-aliases
 
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_NOTES: ${{ inputs.notes || format('TailRemote {0}', needs.meta.outputs.tag) }}
+          RELEASE_NOTES: ${{ inputs.notes || format('PeerSeat {0}', needs.meta.outputs.tag) }}
         run: |
           printf '%s' "$RELEASE_NOTES" > release-notes.txt
+          # Installed apps read latest.json from the newest published release to announce updates.
+          node scripts/generate-latest-json.mjs \
+            --version "${{ needs.meta.outputs.version }}" \
+            --artifacts-dir release-artifacts \
+            --notes-file release-notes.txt \
+            --output latest-aliases/latest.json
           V="${{ needs.meta.outputs.version }}"
           TAG="${{ needs.meta.outputs.tag }}"
-          WIN_SIGNING="${{ needs.meta.outputs.windows_signing }}"
           DRAFT="${{ needs.meta.outputs.draft }}"
-          if [[ "$WIN_SIGNING" != "signpath" ]]; then
-            DRAFT="true"
-          fi
-          if [[ "$DRAFT" != "true" ]]; then
-            if [[ ! -f "release-artifacts/TailRemote-${V}-windows-x64.zip" || ! -f "release-artifacts/TailRemote-${V}-windows-x64-setup.exe" ]]; then
-              echo "::error::Refusing to publish non-draft release without signed Windows artifacts."
-              exit 1
-            fi
-          fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             IS_DRAFT=$(gh release view "$TAG" --json isDraft --jq .isDraft)
             if [[ "$IS_DRAFT" != "true" ]]; then
@@ -583,7 +466,7 @@ jobs:
               EXTRA_FLAG="--draft"
             fi
             gh release create "$TAG" release-artifacts/* latest-aliases/* \
-            --title "TailRemote ${TAG}" \
+            --title "PeerSeat ${TAG}" \
             --target "$GITHUB_SHA" \
             --notes-file release-notes.txt \
             "$EXTRA_FLAG"
@@ -593,27 +476,7 @@ jobs:
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
-            release-artifacts/TailRemote-*
-            release-artifacts/tailremote-*.pkg.tar.zst
-            release-artifacts/tailremote_*.deb
+            release-artifacts/PeerSeat-*
+            release-artifacts/peerseat-*.pkg.tar.zst
+            release-artifacts/peerseat_*.deb
             release-artifacts/SHA256SUMS.txt
-
-      - name: Upload fallback binaries to Cloudflare R2 (if configured)
-        if: needs.meta.outputs.publish_cloudflare == 'true' && needs.meta.outputs.windows_signing == 'signpath'
-        env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
-          R2_BUCKET: ${{ secrets.R2_BUCKET || 'tailremote-releases' }}
-        run: |
-          if [[ -z "$AWS_ACCESS_KEY_ID" || -z "$AWS_SECRET_ACCESS_KEY" || -z "$R2_ENDPOINT" ]]; then
-            echo "Skipping R2 upload (R2 secrets not configured)."
-            exit 0
-          fi
-          aws s3 cp release-artifacts/ "s3://${R2_BUCKET}/releases/${{ needs.meta.outputs.tag }}/" \
-            --recursive \
-            --endpoint-url "$R2_ENDPOINT"
-          aws s3 cp latest-aliases/ "s3://${R2_BUCKET}/releases/latest/" \
-            --recursive \
-            --cache-control "public, max-age=300" \
-            --endpoint-url "$R2_ENDPOINT"

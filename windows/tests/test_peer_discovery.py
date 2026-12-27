@@ -12,7 +12,7 @@ import threading
 
 def main():
     openssl = shutil.which('openssl') or r'C:\Program Files\Git\usr\bin\openssl.exe'
-    with tempfile.TemporaryDirectory(prefix='tailremote-peer-') as directory:
+    with tempfile.TemporaryDirectory(prefix='peerseat-peer-') as directory:
         cert = Path(directory) / 'cert.pem'
         key = Path(directory) / 'key.pem'
         subprocess.run([openssl, 'req', '-x509', '-newkey', 'rsa:2048', '-nodes',

@@ -248,8 +248,8 @@ def run_desktop_actual_scaling_check(
                     for (const t of window.__scaleStream.getTracks()) t.stop();
                     delete window.__scaleStream;
                   }
-                  localStorage.removeItem('tailremote.display.scale-1x');
-                  localStorage.removeItem('tailremote.display.scale-2x');
+                  localStorage.removeItem('peerseat.display.scale-1x');
+                  localStorage.removeItem('peerseat.display.scale-2x');
                 })()""",
                 sid,
             )
@@ -632,7 +632,7 @@ def run_windows_virtual_match_screen_check(
                 """(() => {
                   const b = document.querySelector('#panel [data-match]');
                   const actions = document.querySelector('#panel .modeActions');
-                  const sel = document.querySelector('#panel select');
+                  const sel = document.querySelector('#panel .modeHost select');
                   const dot = document.getElementById('displayMismatchDot');
                   return {
                     hidden: Boolean(b?.hidden), disabled: Boolean(b?.disabled),
@@ -743,7 +743,7 @@ def run_windows_virtual_match_screen_check(
         )
         set_metrics(1470, 956, 2)
         cdp.evaluate("document.getElementById('displayButton').click()", sid)
-        wait_until(lambda: cdp.evaluate("Boolean(document.getElementById('panel')?.open && document.querySelector('#panel select')?.options.length >= 2)", sid), "Timed out loading win-phys-1 modes")
+        wait_until(lambda: cdp.evaluate("Boolean(document.getElementById('panel')?.open && document.querySelector('#panel .modeHost select')?.options.length >= 2)", sid), "Timed out loading win-phys-1 modes")
         if not read_ui()["hidden"] or not read_ui()["actionsHidden"]:
             raise RuntimeError(f"Unlisted target should stay hidden on Windows physical display: {read_ui()!r}")
         set_metrics(1280, 720, 2)

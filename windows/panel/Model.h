@@ -3,7 +3,10 @@
 #include "I18n.h"
 #include "SettingsStore.h"
 #include "Tailnet.h"
+#include <winsock2.h>
 #include <windows.h>
+#include <iphlpapi.h>
+#include <tlhelp32.h>
 #include "Json.h"
 #include <cstdint>
 #include <string>
@@ -30,8 +33,10 @@ struct DirectAddress {
 };
 struct Snapshot {
     std::wstring name, networkError, url;
+    std::wstring portOwner; // another program on the host's port, such as TailRemote
     int displays = 0, connections = 0;
     bool reachable = false, login = false, remoteUnlock = false, writeFailed = false;
+    bool passwordSet = false;
     bool directEnabled = false;
     int directPort = 7444;
     std::wstring directError;
@@ -80,7 +85,7 @@ inline bool serviceInstalled() {
     SC_HANDLE scm = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
     if (!scm)
         return false;
-    SC_HANDLE svc = OpenServiceW(scm, L"TailRemote", SERVICE_QUERY_STATUS);
+    SC_HANDLE svc = OpenServiceW(scm, L"PeerSeat", SERVICE_QUERY_STATUS);
     bool ok = false;
     if (svc) {
         SERVICE_STATUS_PROCESS ssp{};
@@ -116,6 +121,33 @@ inline tv::JsonDoc request(const tv::http::Connection &connection, const wchar_t
     if (!doc) return fail("invalid response");
     return doc;
 }
+// Name of the program listening on the host's port, if it is not PeerSeat.
+inline std::wstring foreignPortOwner() {
+    std::vector<uint8_t> buf;
+    DWORD size = 16 * 1024, rc = ERROR_INSUFFICIENT_BUFFER;
+    for (int i = 0; i < 3 && rc == ERROR_INSUFFICIENT_BUFFER; ++i) {
+        buf.resize(size);
+        rc = GetExtendedTcpTable(buf.data(), &size, FALSE, AF_INET, TCP_TABLE_OWNER_PID_LISTENER, 0);
+    }
+    if (rc != NO_ERROR) return {};
+    const auto *table = reinterpret_cast<const MIB_TCPTABLE_OWNER_PID *>(buf.data());
+    DWORD pid = 0;
+    for (DWORD i = 0; i < table->dwNumEntries; ++i) {
+        const auto &row = table->table[i];
+        if (ntohs(static_cast<u_short>(row.dwLocalPort)) == apiPort()) pid = row.dwOwningPid;
+    }
+    if (!pid) return {};
+    std::wstring name;
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE) return {};
+    PROCESSENTRY32W pe{sizeof(pe)};
+    for (BOOL ok = Process32FirstW(snap, &pe); ok; ok = Process32NextW(snap, &pe))
+        if (pe.th32ProcessID == pid) { name = pe.szExeFile; break; }
+    CloseHandle(snap);
+    if (!_wcsicmp(name.c_str(), L"PeerSeat.exe")) return {};
+    if (name.size() > 4 && !_wcsicmp(name.c_str() + name.size() - 4, L".exe")) name.resize(name.size() - 4);
+    return name;
+}
 inline Snapshot fetch(std::optional<bool> setting) {
     Snapshot s;
     s.writeFailed = setting.has_value();
@@ -130,8 +162,10 @@ inline Snapshot fetch(std::optional<bool> setting) {
             s.writeFailed = false;
     }
     auto statusDoc = request(conn, L"/api/status");
-    if (!statusDoc)
+    if (!statusDoc) {
+        s.portOwner = foreignPortOwner();
         return s;
+    }
     auto status = statusDoc.root();
     s.skippedUpdateVersion = status.str("skippedUpdateVersion");
     s.name = wide(status.str("name"));
@@ -146,6 +180,7 @@ inline Snapshot fetch(std::optional<bool> setting) {
         if (!pid.empty()) s.controllingPeerIds.push_back(std::move(pid));
     });
     s.login = status.boolean("launchAtLogin", false);
+    s.passwordSet = status.boolean("passwordSet", false);
     s.remoteUnlock = status.boolean("remoteUnlock", s.remoteUnlock);
     if (auto d = status["direct"]; d.isObject()) {
         s.directEnabled = d.boolean("enabled", false);
@@ -183,6 +218,15 @@ inline std::optional<std::wstring> updateDirect(const std::string &payload) {
         return wide(err.empty() ? "host request failed" : err);
     return std::nullopt;
 }
+// An empty password removes the current one.
+inline bool changePassword(const std::string &password) {
+    auto conn = tv::http::connectDirect(L"127.0.0.1", apiPort(), 2000, 2000, 2000, 10000);
+    if (!conn) return false;
+    auto body = tv::MutJsonDoc::object();
+    if (password.empty()) body.root().set("clear", true);
+    else body.root().set("password", password);
+    return static_cast<bool>(request(conn, L"/api/password", body.dump()));
+}
 inline std::optional<tv::JsonDoc> fetchHostUpdateState() {
     auto conn = tv::http::connectDirect(L"127.0.0.1", apiPort(), 1500, 1500, 1500, 3000);
     if (!conn) return std::nullopt;
@@ -198,24 +242,6 @@ inline std::optional<tv::JsonDoc> requestHostUpdateCheck(bool manual, bool &host
     body.root().set("manual", manual);
     std::string err;
     auto doc = request(conn, L"/api/update/check", body.dump(), &err);
-    if (!doc) {
-        if (err != "host unavailable") hostReachable = true;
-        return std::nullopt;
-    }
-    hostReachable = true;
-    return doc;
-}
-inline std::optional<tv::JsonDoc> startHostUpdateInstall(bool relaunchPanel, DWORD panelPid, bool &hostReachable) {
-    hostReachable = false;
-    auto conn = tv::http::connectDirect(L"127.0.0.1", apiPort(), 2000, 2000, 5000, 20000);
-    if (!conn) return std::nullopt;
-    auto body = tv::MutJsonDoc::object();
-    body.root()
-        .set("manual", true)
-        .set("relaunchPanel", relaunchPanel)
-        .set("panelPid", static_cast<uint64_t>(panelPid));
-    std::string err;
-    auto doc = request(conn, L"/api/update/install", body.dump(), &err);
     if (!doc) {
         if (err != "host unavailable") hostReachable = true;
         return std::nullopt;
@@ -281,7 +307,7 @@ inline WakeCallResult wakePeer(const std::string &peerKey) {
     opts.maxBytes = 32768;
     auto resp = tv::http::requestDirect(L"127.0.0.1", apiPort(), opts, 2000, 2000, 3000, 12000);
     if (!resp.transportOk) {
-        res.error = "TailRemote host did not respond.";
+        res.error = "PeerSeat host did not respond.";
         return res;
     }
     auto doc = tv::JsonDoc::parse(resp.body);

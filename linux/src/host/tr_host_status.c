@@ -139,8 +139,9 @@ static char *build_status_json(tr_host_t *host, const tailhttp_req_t *req, bool 
     }
 
     tr_jb_key(&jb, "update");
-    write_update_json(&jb, &host->update, host->update_error, host->update_launching);
+    write_update_json(&jb, &host->update, host->update_error, false);
 
+    if (local) tr_jb_kv_bool(&jb, "passwordSet", tr_access_required(host->access));
     if (local && !host->cfg.direct_mode) {
         bool dn_enabled = (host->direct_http != NULL);
         uint16_t dn_port = host->direct_port ? host->direct_port : TR_DIRECT_DEFAULT_PORT;
@@ -295,67 +296,12 @@ void tr_host_handle_status(tr_host_t *host, tailhttp_conn_t *conn,
     free(json);
 }
 
-#define TR_UPDATE_LAUNCH_COOLDOWN_MS 15000ULL
-
+/* Never installs: updates are downloaded by hand from the releases page. */
 void tr_host_handle_update_install(tr_host_t *host, tailhttp_conn_t *conn) {
-    tr_update_info_t upd;
-    bool already_launched = false;
-    bool launching = false;
-    bool supported = (tr_update_platform_key() != NULL);
-
-    pthread_mutex_lock(&host->mu);
-    uint64_t now = tr_host_now_ms();
-    upd = host->update;
-    if (upd.available && upd.latest[0] && supported) {
-        if (host->update_launching ||
-            (host->update_launch_ms > 0 &&
-             (now < host->update_launch_ms ||
-              now - host->update_launch_ms < TR_UPDATE_LAUNCH_COOLDOWN_MS))) {
-            already_launched = true;
-        } else {
-            host->update_launching = true;
-            host->update_install_requested = true;
-            host->update_error[0] = '\0';
-        }
-    }
-    launching = host->update_launching;
-    pthread_mutex_unlock(&host->mu);
-
-    if (!upd.available || !upd.latest[0]) {
-        tailhttp_send_error(conn, 409, "No update available.", NULL, false);
-        return;
-    }
-    if (!supported) {
-        tailhttp_send_error(
-            conn, 409,
-            "Automatic updates are not available on this system. Download the latest release from GitHub.",
-            NULL, false);
-        return;
-    }
-
-    if (!already_launched) {
-        pthread_mutex_lock(&host->reaper_mu);
-        pthread_cond_signal(&host->reaper_cv);
-        pthread_mutex_unlock(&host->reaper_mu);
-    }
-
-    tr_jb_t jb;
-    tr_jb_init(&jb, 512);
-    tr_jb_obj_begin(&jb);
-    tr_jb_kv_bool(&jb, "ok", true);
-    tr_jb_kv_bool(&jb, "queued", !already_launched);
-    tr_jb_kv_bool(&jb, "launched", false);
-    tr_jb_key(&jb, "update");
-    write_update_json(&jb, &upd, NULL, launching);
-    tr_jb_obj_end(&jb);
-    size_t jlen = 0;
-    char *json = tr_jb_take(&jb, &jlen);
-    if (!json) {
-        tailhttp_send_error(conn, 500, "Out of memory", NULL, false);
-        return;
-    }
-    tailhttp_send_json(conn, 200, json, jlen, NULL);
-    free(json);
+    (void)host;
+    tailhttp_send_error(conn, 403,
+                        "In-app updates are turned off. Download the new version from the releases page.",
+                        NULL, false);
 }
 
 void tr_host_handle_index_html(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp_req_t *req,

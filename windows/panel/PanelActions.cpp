@@ -36,7 +36,7 @@ bool focusExistingPeerWindow(const std::wstring &peerName) {
             auto lower = toLowerCopy(title);
             const std::wstring prefix = c->needle + L" \u00B7 ";
             const std::wstring tightPrefix = c->needle + L" \u00B7";
-            if (lower.find(L"tailremote") != std::wstring::npos &&
+            if ((lower.find(L"peerseat") != std::wstring::npos || lower.find(L"tailremote") != std::wstring::npos) &&
                 (lower.rfind(prefix, 0) == 0 || lower.rfind(tightPrefix, 0) == 0)) {
                 c->found = hwnd;
                 return FALSE;
@@ -281,14 +281,14 @@ void copyAiPrompt(const std::wstring &context, const std::wstring &rawError, con
     const std::wstring cleanStatus = redactTokens(status);
     std::wstring prompt;
     if (isZh) {
-        prompt = L"参考 https://tailremote.com/SKILL.md 排查以下问题：\r\n"
+        prompt = L"参考 https://github.com/d2n0s4ur/tailremote/blob/main/SKILL.md 排查以下问题：\r\n"
                  L"平台: Windows\r\n"
                  L"版本: " + ver + L"\r\n"
                  L"场景: " + cleanCtx + L"\r\n"
                  L"错误: " + cleanErr + L"\r\n"
                  L"状态: " + cleanStatus;
     } else {
-        prompt = L"Troubleshoot this issue using https://tailremote.com/SKILL.md:\r\n"
+        prompt = L"Troubleshoot this issue using https://github.com/d2n0s4ur/tailremote/blob/main/SKILL.md:\r\n"
                  L"Platform: Windows\r\n"
                  L"Version: " + ver + L"\r\n"
                  L"Context: " + cleanCtx + L"\r\n"
@@ -383,6 +383,17 @@ void showPeers(std::optional<std::vector<Peer>> &result, bool complete) {
     render(changed);
 }
 
+// The bundled viewer also sends Win, Alt+Tab and similar keys. It offers the browser itself if it cannot run.
+static bool openInViewer(const std::wstring &url) {
+    wchar_t self[MAX_PATH]{};
+    const DWORD n = GetModuleFileNameW(nullptr, self, MAX_PATH);
+    if (n == 0 || n >= MAX_PATH) return false;
+    const auto viewer = tv::fs::join(tv::fs::parentPath(self), L"PeerSeat.Viewer.exe");
+    if (!tv::fs::isRegularFile(viewer)) return false;
+    const std::wstring arg = L"\"" + url + L"\"";
+    return (INT_PTR)ShellExecuteW(window, L"open", viewer.c_str(), arg.c_str(), nullptr, SW_SHOWNORMAL) > 32;
+}
+
 bool openUrl(const std::wstring &url, bool appMode) {
     const std::wstring defaultExe = queryDefaultHttpsExe();
     if (appMode) {
@@ -423,7 +434,7 @@ void connectPeer(size_t i) {
         return;
     }
     auto url = L"https://" + peers[i].dns + L":7443";
-    if (openUrl(url, /*appMode=*/true)) {
+    if (openInViewer(url) || openUrl(url, /*appMode=*/true)) {
         armCooldown(3000);
     } else {
         MessageBoxW(window, T(tv::i18n::Key::ErrOpenBrowser).c_str(), T(tv::i18n::Key::AppTitle).c_str(),
@@ -455,7 +466,7 @@ void wakePeerAt(size_t i) {
                 : tv::i18n::toWide(res.via);
             payload->text = tv::i18n::format(tv::i18n::tr(lang, tv::i18n::Key::DeviceWakeSentViaFmt), L"{host}", host);
         } else {
-            const bool noRelay = res.error.find("no online TailRemote peer") != std::string::npos
+            const bool noRelay = res.error.find("no online PeerSeat peer") != std::string::npos
                 || res.error.find("Not on ") != std::string::npos;
             payload->text = tv::i18n::tr(lang, noRelay ? tv::i18n::Key::DeviceWakeNoRelay : tv::i18n::Key::DeviceWakeFailed);
         }
@@ -486,7 +497,7 @@ void activate(int id) {
         std::thread([owner, enable] {
             wchar_t selfPath[MAX_PATH]{};
             GetModuleFileNameW(nullptr, selfPath, MAX_PATH);
-            auto hostExe = tv::fs::join(tv::fs::parentPath(selfPath), L"TailRemote.exe");
+            auto hostExe = tv::fs::join(tv::fs::parentPath(selfPath), L"PeerSeat.exe");
             SHELLEXECUTEINFOW sei{sizeof sei};
             sei.fMask = SEE_MASK_NOCLOSEPROCESS;
             sei.hwnd = owner;
@@ -566,6 +577,8 @@ void activate(int id) {
             saveShareTab(shareTab);
             if (portWindow)
                 DestroyWindow(portWindow);
+            if (passwordWindow)
+                DestroyWindow(passwordWindow);
             render();
         }
         return;
@@ -576,6 +589,10 @@ void activate(int id) {
     }
     case DirPortPill: {
         openPortPopover();
+        return;
+    }
+    case TsPassword: {
+        openPasswordPopover();
         return;
     }
     case DirAddrCombo: {

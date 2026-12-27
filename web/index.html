@@ -6,7 +6,7 @@
     <meta name="color-scheme" content="dark" />
     <meta name="theme-color" content="#09090b" />
     <meta name="apple-itunes-app" content="app-id=6843180609" />
-    <title>TailRemote</title>
+    <title>PeerSeat</title>
     <link rel="manifest" href="/viewer.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <link rel="apple-touch-icon" href="/icon-180.png" />
@@ -138,7 +138,7 @@
         <div class="connectionCard">
           <div class="connectionBrand">
             <img src="/icon.svg" alt="" width="24" height="24" />
-            <span>TailRemote</span>
+            <span>PeerSeat</span>
           </div>
           <div class="connectionBadge" aria-hidden="true">
             <div class="spinner"></div>
@@ -159,6 +159,12 @@
               <input id="authDigit6" type="text" aria-label="6 / 6" aria-describedby="connectionTitle authError" autocapitalize="characters" autocorrect="off" spellcheck="false" autocomplete="one-time-code" inputmode="text" required />
             </div>
             <p id="authError" class="authError" role="alert" hidden></p>
+          </form>
+          <form id="passwordForm" class="authForm" hidden>
+            <input id="passwordInput" type="password" data-i18n-placeholder="login.password" data-i18n-aria="login.password" placeholder="Password" aria-label="Password" aria-describedby="passwordError" autocomplete="current-password" maxlength="256" required />
+            <label class="authRemember"><input id="passwordRemember" type="checkbox" /><span data-i18n="login.remember">Remember this device for 30 days</span></label>
+            <button id="passwordSubmit" type="submit" data-i18n="login.submit">Connect</button>
+            <p id="passwordError" class="authError" role="alert" hidden></p>
           </form>
           <form id="unlockForm" class="authForm" hidden>
             <input id="unlockInput" type="password" data-i18n-placeholder="unlock.password" data-i18n-aria="unlock.password" placeholder="Password" aria-label="Password" aria-describedby="unlockError" autocomplete="current-password" required />

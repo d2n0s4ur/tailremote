@@ -21,6 +21,26 @@ on:
       - 'shared/**'
       - '.github/workflows/ci-checks.yml'
       - '.github/workflows/release.yml'
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'web/**'
+      - 'scripts/minify-web.py'
+      - 'scripts/minify_web_assets.py'
+      - 'tests/*.test.mjs'
+      - 'tests/web_smoke.py'
+      - 'tests/e2e/smoke/*'
+      - 'tests/e2e/datachannel-recovery.test.mjs'
+      - 'tests/linux/**'
+      - 'tests/media/**'
+      - 'tests/macos/**'
+      - 'tailrtc/**'
+      - 'linux/**'
+      - 'macos/**'
+      - 'shared/**'
+      - '.github/workflows/ci-checks.yml'
+      - '.github/workflows/release.yml'
   workflow_dispatch:
 
 permissions:
@@ -214,9 +234,9 @@ jobs:
             -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" \
             -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
           cmake --build build-linux-asan --parallel --target \
-            tailremote test_proc test_tailhttp_guards test_wol test_input_xkb test_update_check test_local_auth test_serve_error_log test_tailscale test_tailscale_proxy_peer test_transfer_sanitize test_vaapi_hevc_geom test_encoder_sw test_portal_pipewire test_sway_displays test_peers_auth test_mdns test_media_clock test_cursor_hash test_host_media_wire test_transfer_export test_cli_subcommands
+            peerseat test_proc test_tailhttp_guards test_wol test_input_xkb test_update_check test_local_auth test_serve_error_log test_tailscale test_tailscale_proxy_peer test_transfer_sanitize test_vaapi_hevc_geom test_encoder_sw test_portal_pipewire test_sway_displays test_peers_auth test_mdns test_media_clock test_cursor_hash test_host_media_wire test_transfer_export test_cli_subcommands test_access
           ctest --test-dir build-linux-asan --output-on-failure \
-            -R "^(test_proc|test_tailhttp_guards|test_wol|test_input_xkb|test_update_check|test_local_auth|test_serve_error_log|test_tailscale|test_tailscale_proxy_peer|test_transfer_sanitize|test_vaapi_hevc_geom|test_encoder_sw|test_portal_pipewire|test_sway_displays|test_peers_auth|test_mdns|test_media_clock|test_cursor_hash|test_host_media_wire|test_transfer_export|test_cli_subcommands)$"
+            -R "^(test_proc|test_tailhttp_guards|test_wol|test_input_xkb|test_update_check|test_local_auth|test_serve_error_log|test_tailscale|test_tailscale_proxy_peer|test_transfer_sanitize|test_vaapi_hevc_geom|test_encoder_sw|test_portal_pipewire|test_sway_displays|test_peers_auth|test_mdns|test_media_clock|test_cursor_hash|test_host_media_wire|test_transfer_export|test_cli_subcommands|test_access)$"
 
   build-linux-deb:
     name: Linux Host Build, Tests & .deb (${{ matrix.arch }})
@@ -252,23 +272,26 @@ jobs:
 
       - name: Package and verify .deb
         run: |
-          ldd build-linux/tailremote
+          ldd build-linux/peerseat
           ./linux/packaging/deb/build-deb.sh \
-            --binary build-linux/tailremote \
+            --binary build-linux/peerseat \
             --version 0.0.0-ci \
             --arch "${{ matrix.arch }}" \
             --out-dir dist
-          DEB="dist/tailremote_0.0.0-ci_${{ matrix.arch }}.deb"
+          DEB="dist/peerseat_0.0.0-ci_${{ matrix.arch }}.deb"
           dpkg-deb --info "$DEB"
           dpkg-deb --contents "$DEB"
 
   macos-tests:
-    name: macOS HostHTTPServerTests
+    name: macOS Tests & arm64 Build
     needs: changes
     if: >-
       needs.changes.outputs.macos == 'true' &&
       (github.repository != 'LewisOrton/tailremote-dev' || github.event_name == 'workflow_dispatch')
-    runs-on: macos-15
+    # Intel on purpose: arm64 macOS runners are often out of capacity, and a job that gets no machine is
+    # cancelled after 15 minutes (actions/runner-images#15291). The arm64 app is cross-compiled below.
+    runs-on: macos-15-intel
+    timeout-minutes: 45
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -282,8 +305,29 @@ jobs:
       - name: Build minimal Mbed TLS 3.6.x
         run: ./tailrtc/scripts/build_mbedtls_min.sh
 
-      - name: Run macOS HostHTTPServerTests
-        run: swift test --package-path macos --filter HostHTTPServerTests
+      - name: Run macOS tests
+        run: |
+          set -o pipefail
+          LOG="$RUNNER_TEMP/swift-test.log"
+          if ! swift test --package-path macos --filter 'HostHTTPServerTests|PeerSeatViewerTests' 2>&1 | tee "$LOG"; then
+            # Shown on the pull request, so the failing tests are visible without opening the log.
+            { grep -E 'error:|Fatal error|unexpected signal' "$LOG" | sort -u | head -n 60; echo '--- end of log'; tail -n 15 "$LOG"; } |
+              cut -c1-600 | awk '{ gsub(/%/, "%25"); gsub(/\r/, ""); out = out $0 "%0A" } END { print "::error title=macOS tests::" out }'
+            exit 1
+          fi
 
       - name: Run macOS release contract tests
+        if: ${{ !cancelled() }}
         run: python3 -m unittest -v tests/macos/test_release_contract.py
+
+      - name: Build the arm64 app
+        if: ${{ !cancelled() }}
+        env:
+          ARCH: arm64
+        run: |
+          ./tailrtc/scripts/build_mbedtls_min.sh
+          ./macos/build.sh
+          for bin in macos/.build/PeerSeat.app/Contents/MacOS/PeerSeat \
+            "macos/.build/PeerSeat.app/Contents/Helpers/PeerSeat Viewer.app/Contents/MacOS/"*; do
+            lipo -archs "$bin" | grep -qx arm64
+          done
