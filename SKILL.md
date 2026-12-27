@@ -23,11 +23,12 @@ PeerSeat is an open-source (AGPL-3.0, `https://github.com/d2n0s4ur/tailremote`),
   - **Windows (x64)**: Run `-setup.exe /VERYSILENT` (prompts UAC; automatically adds `peerseat` to `PATH` and creates the Windows Firewall rule for `PeerSeat.exe`).
   - **Linux (Wayland)**: Install the matching `.deb` (`sudo apt install ./peerseat*.deb`) or Arch `.pkg.tar.zst` (`sudo pacman -U peerseat-*.pkg.tar.zst`), then run `systemctl --user enable --now peerseat-host.service` (host firewall is left untouched; GNOME/KDE prompts a one-time `xdg-desktop-portal` approval).
 - Discover commands via `peerseat --help` and read plain-text `Key: Value` output; never hand-edit `settings.json`.
+- **Connection password (Tailscale mode)**: Off by default, so every device the tailnet allows can connect. Offer it, especially on shared tailnets, and let the user type it themselves with `peerseat password set` or **Set Password** in the app window (macOS / Windows). Never ask for the password in chat or put it in a command line. `peerseat password status` shows whether one is set; `clear` removes it.
 - Start host, enable `direct` mode if not using Tailscale, add a HiDPI virtual display on headless macOS if `Displays` is `0` (or `--headless` on Hyprland/Sway), and verify `peerseat status`. On macOS/Windows, `peerseat wake <peer|mac>` wakes sleeping peers locally or via any online Tailscale peer on the target's LAN.
 
 ## 3. Handoff
 - **Open the desktop window** (`open -a PeerSeat` / `PeerSeat.exe` / `peerseat`) so the user sees the QR code, status, and built-in `Grant` / `Open Console` buttons.
-- Share the URL/QR and explain viewer requirements: viewers need **no PeerSeat app** (just a browser on the same LAN/VPN, or Tailscale signed into the same account in Tailscale mode).
+- Share the URL/QR and explain viewer requirements (and the connection password, if set): viewers need **no PeerSeat app** (just a browser on the same LAN/VPN, or Tailscale signed into the same account in Tailscale mode).
 - Briefly note: launch-at-login is automatic; viewer stream modes are **`Maxxing`** and **`Data Saver`**; optional **Remote Unlock** in the app window enables Lock Screen / UAC control (macOS, Windows, and Linux GNOME).
 - **Windows Remote Unlock over Tailscale**: Always check and offer to enable Tailscale **Unattended Mode** (`tailscale set --unattended` or Preferences -> Run unattended) together with Remote Unlock so Tailscale stays online before Windows login after a reboot.
 

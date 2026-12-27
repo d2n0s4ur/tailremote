@@ -8,6 +8,7 @@ Each release section is the single source of truth for GitHub Release notes (ext
 First version of PeerSeat, an unofficial fork of [TailRemote](https://github.com/LewisOrton/tailremote) v2.5.0.
 
 - New name, bundle ID, Windows service, settings folder, and packages. Settings from TailRemote are not carried over.
+- Optional password for connections over Tailscale. Set it in the PeerSeat window (macOS / Windows) or with `peerseat password set`; devices can stay signed in for 30 days, and changing it disconnects everyone. It is off until you set it.
 - Updates are only announced, with a link to the download page. Nothing is installed automatically, and remote viewers can no longer start an update.
 - Translations are served by the host instead of a CDN, so other languages also work without internet access.
 - macOS builds can be signed with a free self-signed certificate, which keeps permissions across updates.

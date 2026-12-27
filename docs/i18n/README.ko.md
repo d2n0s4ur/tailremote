@@ -17,12 +17,13 @@
 
 - **별도의 앱입니다.** 앱 이름, 번들 ID, Windows 서비스, 설정, 패키지가 모두 분리되어 TailRemote와 함께 설치할 수 있습니다. 다만 같은 포트를 쓰므로 동시에 실행할 수는 없습니다.
 - **업데이트를 자동으로 설치하지 않습니다.** 새 버전이 나오면 알려 주고 다운로드 페이지를 엽니다. 스스로 내려받거나 실행하지 않으며, 원격 뷰어에서도 설치를 시작할 수 없습니다.
+- **연결 비밀번호를 설정할 수 있습니다.** Tailscale 연결에 쓸 비밀번호를 PeerSeat 창이나 `peerseat password set`으로 설정합니다. 선택 사항입니다.
 - **TailRemote 서버에 접속하지 않습니다.** 번역은 호스트가 직접 제공하고, 업데이트는 이 저장소의 GitHub 릴리스에서 확인합니다.
 
-예정: 시스템 단축키(Win, Alt+Tab, Cmd+Tab)를 전달하는 Windows·macOS 전용 뷰어, 선택형 접속 비밀번호.
+예정: 시스템 단축키(Win, Alt+Tab, Cmd+Tab)를 전달하는 Windows·macOS 전용 뷰어.
 
 > [!WARNING]
-> 접속 비밀번호 기능은 아직 없습니다. Tailscale 모드에서는 tailnet에서 7443 포트에 접근할 수 있는 모든 기기가 호스트를 조작할 수 있습니다. [Tailscale grants](https://tailscale.com/kb/1324/grants)로 접근을 제한하세요.
+> 처음에는 비밀번호가 설정되어 있지 않습니다. 설정하기 전에는 tailnet에서 7443 포트에 접근할 수 있는 모든 기기가 호스트를 조작할 수 있습니다. [Tailscale grants](https://tailscale.com/kb/1324/grants)로 접근을 제한할 수도 있습니다.
 
 ## 설치
 
@@ -38,6 +39,14 @@
 
 1. [Tailscale 관리 콘솔](https://login.tailscale.com/admin/dns)에서 HTTPS 인증서를 켜거나, PeerSeat를 **LAN / VPN** 모드로 바꿉니다.
 2. 다른 기기의 브라우저에서 `https://<컴퓨터 이름>.ts.net:7443`을 열거나 PeerSeat의 QR 코드를 스캔합니다.
+
+### 연결 비밀번호
+
+PeerSeat 창에서 **비밀번호 설정**을 누르거나(macOS·Windows) `peerseat password set`을 실행합니다(모든 시스템, Linux는 이 방법만 가능). 접속하는 기기는 비밀번호를 한 번 입력하면 되고, 원하면 30일 동안 로그인을 유지합니다. 비밀번호를 바꾸면 모든 연결이 끊기고 모든 기기가 다시 로그인해야 합니다. 잊어버렸다면 호스트에서 새로 설정하세요.
+
+비밀번호는 Tailscale 연결에 적용됩니다. **LAN / VPN** 모드는 별도의 6자리 코드를 씁니다.
+
+### 네트워크
 
 웹 페이지는 `tcp:7443`을, 영상은 매번 바뀌는 UDP 포트를 씁니다. 방화벽과 Tailscale grants에서 둘 다 허용해야 합니다.
 
