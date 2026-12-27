@@ -190,6 +190,17 @@ target_link_options(peerseat-cli PRIVATE /NODEFAULTLIB /ENTRY:mainCRTStartup /SU
 target_link_libraries(peerseat-cli PRIVATE kernel32)
 set_target_properties(peerseat-cli PROPERTIES OUTPUT_NAME "peerseat" SUFFIX ".com")
 
+set(PEERSEAT_WEBVIEW2_DIR "" CACHE PATH "Extracted Microsoft.Web.WebView2 package; builds the viewer when set")
+if(PEERSEAT_WEBVIEW2_DIR)
+  add_executable(PeerSeat.Viewer WIN32 viewer/Viewer.cpp Packaging/Icon.rc panel/app.manifest)
+  tv_add_version_rc(PeerSeat.Viewer "PeerSeat Viewer" "PeerSeat.Viewer" "PeerSeat.Viewer.exe")
+  target_compile_options(PeerSeat.Viewer PRIVATE /utf-8 /W4)
+  target_compile_definitions(PeerSeat.Viewer PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE _WIN32_WINNT=0x0A00)
+  target_include_directories(PeerSeat.Viewer SYSTEM PRIVATE "${PEERSEAT_WEBVIEW2_DIR}/build/native/include")
+  target_link_libraries(PeerSeat.Viewer PRIVATE
+    "${PEERSEAT_WEBVIEW2_DIR}/build/native/x64/WebView2LoaderStatic.lib" advapi32 ole32 shell32 shlwapi user32 version)
+endif()
+
 add_custom_target(sync_web ALL
   COMMAND ${CMAKE_COMMAND} -E rm -rf "$<TARGET_FILE_DIR:PeerSeat>/Web"
   COMMAND ${CMAKE_COMMAND} -E copy_directory
@@ -221,6 +232,9 @@ if(TAILREMOTE_BUILD_TESTS)
   add_executable(test_json tests/test_json.cpp host/json/Json.cpp)
   target_include_directories(test_json PRIVATE host host/json)
   add_test(NAME test_json COMMAND test_json)
+
+  add_executable(test_viewer tests/test_viewer.cpp)
+  add_test(NAME test_viewer COMMAND test_viewer)
 
   add_executable(test_capture_fit tests/test_capture_fit.cpp)
   target_include_directories(test_capture_fit PRIVATE host)
@@ -314,7 +328,7 @@ if(TAILREMOTE_BUILD_TESTS)
   add_test(NAME test_wgc_seh COMMAND test_wgc_seh)
 
   if(MSVC)
-    foreach(_tv_test test_json test_capture_fit test_software_pipeline test_encoder_async test_transfer_path test_miniqr test_tailopus test_lzma_bcj test_wake_on_lan test_direct_network test_input test_wheel test_tailnet_serve test_session_bitrate test_transfer_download test_privileged_boundaries test_peers_auth test_peer_discovery test_wgc_seh)
+    foreach(_tv_test test_json test_viewer test_capture_fit test_software_pipeline test_encoder_async test_transfer_path test_miniqr test_tailopus test_lzma_bcj test_wake_on_lan test_direct_network test_input test_wheel test_tailnet_serve test_session_bitrate test_transfer_download test_privileged_boundaries test_peers_auth test_peer_discovery test_wgc_seh)
       target_compile_options(${_tv_test} PRIVATE /utf-8)
     endforeach()
   endif()

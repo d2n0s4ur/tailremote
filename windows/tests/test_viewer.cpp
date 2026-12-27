@@ -1,0 +1,109 @@
+#include "../viewer/Address.h"
+#include "../viewer/KeyCapture.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+using namespace viewer;
+
+#define CHECK(cond)                                                              \
+    do {                                                                         \
+        if (!(cond)) {                                                           \
+            std::fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+            std::exit(1);                                                        \
+        }                                                                        \
+    } while (0)
+
+int main() {
+    constexpr unsigned D = 'D', V = 'V';
+    auto is = [](KeyDecision d, Verdict v) { return d.verdict == v; };
+    {   // Ordinary typing, Ctrl shortcuts, Alt alone and the Hangul key stay with the web view and IME.
+        KeyCapture c;
+        for (unsigned k : {D, vk::Hangul, vk::Hanja, vk::Tab, vk::Escape, vk::Space, vk::F4, vk::LAlt}) {
+            CHECK(is(c.handle(k, true), Verdict::Pass));
+            CHECK(is(c.handle(k, false), Verdict::Pass));
+        }
+        CHECK(is(c.handle(vk::LCtrl, true), Verdict::Pass));
+        CHECK(is(c.handle(V, true), Verdict::Pass));
+    }
+    {   // Win+Shift+D: everything pressed while Win is down goes the same way, in order.
+        KeyCapture c;
+        auto d = c.handle(vk::LWin, true);
+        CHECK(is(d, Verdict::Capture) && d.mods == ModMeta && !d.repeat);
+        d = c.handle(vk::LWin, true);
+        CHECK(is(d, Verdict::Capture) && d.repeat);
+        CHECK(is(c.handle(vk::LShift, true), Verdict::Capture));
+        d = c.handle(D, true);
+        CHECK(is(d, Verdict::Capture) && d.mods == (ModMeta | ModShift));
+        d = c.handle(vk::LWin, false);
+        CHECK(is(d, Verdict::Capture) && d.mods == ModShift);
+        CHECK(is(c.handle(D, false), Verdict::Capture)); // released after Win
+        CHECK(is(c.handle(vk::LShift, false), Verdict::Capture));
+        CHECK(is(c.handle(D, true), Verdict::Pass));
+    }
+    {   // System chords.
+        KeyCapture c;
+        c.handle(vk::LAlt, true);
+        for (unsigned k : {vk::Tab, vk::Escape, vk::F4, vk::Space}) {
+            auto d = c.handle(k, true);
+            CHECK(is(d, Verdict::Capture) && d.mods == ModAlt);
+            CHECK(is(c.handle(k, false), Verdict::Capture));
+        }
+        CHECK(is(c.handle(vk::LAlt, false), Verdict::Pass));
+        c.handle(vk::LCtrl, true);
+        CHECK(is(c.handle(vk::Escape, true), Verdict::Capture));
+        CHECK(is(c.handle(vk::Escape, false), Verdict::Capture));
+        CHECK(is(c.handle(vk::Snapshot, true), Verdict::Capture));
+    }
+    {   // Keys held before capture starts: the release is Windows' business.
+        KeyCapture c;
+        c.reset(false, false, false, false, true, false);
+        CHECK(is(c.handle(vk::Tab, true), Verdict::Capture));
+        CHECK(is(c.handle(vk::LWin, false), Verdict::Pass));
+    }
+    {   // Ctrl+Alt+Shift+Z hands the keyboard back, and takes it again.
+        KeyCapture c;
+        c.handle(vk::LCtrl, true); c.handle(vk::LAlt, true); c.handle(vk::LShift, true);
+        CHECK(is(c.handle(vk::Z, true), Verdict::Toggle) && c.suspended());
+        CHECK(is(c.handle(vk::Z, true), Verdict::Swallow) && c.suspended());
+        CHECK(is(c.handle(vk::Z, false), Verdict::Swallow));
+        CHECK(is(c.handle(vk::Tab, true), Verdict::Pass));
+        CHECK(is(c.handle(vk::LWin, true), Verdict::Pass));
+        CHECK(is(c.handle(vk::LWin, false), Verdict::Pass));
+        CHECK(is(c.handle(vk::Z, true), Verdict::Toggle) && !c.suspended());
+        c.handle(vk::Z, false);
+        CHECK(is(c.handle(vk::LWin, true), Verdict::Capture));
+        // Switching while Win is down must not leak its key-up, which would open the Start menu.
+        CHECK(is(c.handle(vk::Z, true), Verdict::Toggle));
+        CHECK(is(c.handle(vk::LWin, true), Verdict::Swallow));
+        CHECK(is(c.handle(vk::LWin, false), Verdict::Swallow));
+    }
+    {
+        auto eq = [](const char *a, const char *b) { return a && !std::strcmp(a, b); };
+        CHECK(eq(domCode(vk::LWin, 0x5B, true), "MetaLeft"));
+        CHECK(eq(domCode(vk::Tab, 0x0F, false), "Tab"));
+        CHECK(eq(domCode(vk::F4, 0x3E, false), "F4"));
+        CHECK(eq(domCode(0x7B, 0x58, false), "F12"));
+        CHECK(eq(domCode('L', 0x26, false), "KeyL"));
+        CHECK(eq(domCode(0xDC, 0x2B, false), "Backslash"));
+        CHECK(eq(domCode('M', 0x32, false), "KeyM"));
+        CHECK(eq(domCode(0x67, 0x47, false), "Numpad7"));
+        CHECK(eq(domCode(vk::Space, 0x39, false), "Space"));
+        CHECK(eq(domCode(vk::Hangul, 0x38, true), "Lang1")); // right Alt on a Korean layout
+        CHECK(eq(domCode(0x27, 0x4D, true), "ArrowRight"));
+        CHECK(eq(domCode(vk::Snapshot, 0x54, false), "PrintScreen"));
+        CHECK(!domCode(0xFF, 0x7F, false) && !domCode(0xAE, 0x2E, true));
+    }
+    CHECK(normalizeAddress(L" my-pc.tail1.ts.net. ") == L"https://my-pc.tail1.ts.net:7443");
+    CHECK(normalizeAddress(L"my-pc.ts.net:8443/x") == L"https://my-pc.ts.net:8443/x");
+    CHECK(normalizeAddress(L"http://192.168.0.5:7444/") == L"http://192.168.0.5:7444/");
+    CHECK(normalizeAddress(L"").empty() && normalizeAddress(L"file:///c:/x").empty());
+    CHECK(normalizeAddress(L"javascript://x").empty() && normalizeAddress(L"https://a b/").empty());
+    CHECK(originOf(L"HTTPS://Pc.ts.net:7443/a?b") == L"https://pc.ts.net:7443");
+    CHECK(originOf(L"https://pc.ts.net:443/") == originOf(L"https://pc.ts.net"));
+    CHECK(originOf(L"https://pc.ts.net@evil.example/").empty());
+    CHECK(originOf(L"https://pc.ts.net\\@evil.example/") == L"https://pc.ts.net");
+    CHECK(originOf(L"about:blank").empty());
+    std::puts("PASS viewer");
+}

@@ -94,7 +94,7 @@ jobs:
         id: build
         shell: pwsh
         run: |
-          $out = (& ./windows/build.ps1 -Architecture x64 -Version "${{ steps.meta.outputs.version }}" -Cache "${{ steps.meta.outputs.cache }}" -UnitTests -HttpTests | Select-Object -Last 1)
+          $out = (& ./windows/build.ps1 -Architecture x64 -Version "${{ steps.meta.outputs.version }}" -Cache "${{ steps.meta.outputs.cache }}" -UnitTests -HttpTests -Viewer | Select-Object -Last 1)
           if (-not (Test-Path -LiteralPath (Join-Path $out 'PeerSeat.exe'))) {
             throw "PeerSeat.exe not found in $out"
           }
@@ -121,6 +121,13 @@ jobs:
           ./windows/release.ps1 -Architecture x64 -Version "${{ steps.meta.outputs.version }}" -Cache "${{ steps.meta.outputs.cache }}" -SkipBuild
           python windows/tests/verify_packaged_release.py "dist/PeerSeat-${{ steps.meta.outputs.version }}-windows-x64-setup.exe" "dist/PeerSeat-${{ steps.meta.outputs.version }}-windows-x64.zip"
           if ($LASTEXITCODE -ne 0) { throw 'Windows packaged release verification failed' }
+
+      - name: Upload trial viewer
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: windows-x64-viewer-trial
+          path: ${{ steps.build.outputs.out_dir }}/PeerSeat.Viewer.exe
+          if-no-files-found: error
 
       - name: Upload unsigned Windows x64 binaries
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
