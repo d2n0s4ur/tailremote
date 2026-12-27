@@ -109,6 +109,7 @@ void tr_host_handle_upload(tr_host_t *h, tailhttp_conn_t *c, const tailhttp_req_
 typedef struct {
     int status;
     int discovery_complete;
+    char head[2048];
     char body[4096];
 } http_reply_t;
 
@@ -150,6 +151,7 @@ static http_reply_t send_http(uint16_t port, const char *raw_req) {
     if (sp) rep.status = atoi(sp + 1);
     char *sep = strstr(buf, "\r\n\r\n");
     if (sep) {
+        snprintf(rep.head, sizeof(rep.head), "%.*s", (int)(sep - buf) + 2, buf);
         snprintf(rep.body, sizeof(rep.body), "%s", sep + 4);
     }
     return rep;
@@ -203,8 +205,86 @@ static void *concurrent_peers(void *arg) {
     return NULL;
 }
 
+static http_reply_t tailnet(uint16_t port, const char *method, const char *path, const char *cookie,
+                            const char *body) {
+    char req[2048];
+    snprintf(req, sizeof(req),
+             "%s %s HTTP/1.1\r\nHost: linux.ts.net:7443\r\nX-Forwarded-For: 100.64.0.99\r\n"
+             "Origin: https://linux.ts.net:7443\r\nCookie: a=b; peerseat_session=%s\r\n"
+             "Content-Length: %zu\r\nConnection: close\r\n\r\n%s",
+             method, path, cookie, strlen(body), body);
+    return send_http(port, req);
+}
+
+static http_reply_t local_password(tr_host_t *host, uint16_t port, const char *body) {
+    char req[1024];
+    snprintf(req, sizeof(req),
+             "POST /api/password HTTP/1.1\r\nHost: 127.0.0.1:%u\r\nOrigin: http://127.0.0.1:%u\r\n"
+             "X-PeerSeat-Local: %s\r\nContent-Length: %zu\r\nConnection: close\r\n\r\n%s",
+             (unsigned)port, (unsigned)port, host->local_key, strlen(body), body);
+    return send_http(port, req);
+}
+
+static void test_password_gate(tr_host_t *host, uint16_t port, uint16_t direct_port) {
+    static const char *const guarded[][2] = {
+        {"GET", "/api/status"}, {"GET", "/api/peers"}, {"POST", "/api/offer"}, {"POST", "/api/unlock"},
+        {"GET", "/api/displays"}, {"POST", "/api/displays/x/mode"}, {"GET", "/api/clipboard"},
+        {"POST", "/api/clipboard"}, {"GET", "/api/drop-target"}, {"POST", "/api/files/upload"},
+        {"GET", "/api/files/download"}, {"POST", "/api/sessions/x/close"}, {"DELETE", "/api/sessions/x"},
+        {"POST", "/api/update/install"}, {"POST", "/api/direct"}, {"POST", "/api/password"},
+        {"GET", "/api/unknown"}, {"POST", "/api/device"}, {"DELETE", "/api/control-state"},
+        {"GET", "/api/wake"}, {"GET", "/api/login"}, {"GET", "/api/device/"}, {"GET", "/api/../api/status"},
+    };
+    const size_t guarded_count = sizeof(guarded) / sizeof(guarded[0]);
+
+    /* Only this device may set it, and nothing changes until it is set. */
+    assert(tailnet(port, "POST", "/api/password", "", "{\"password\":\"correct horse\"}").status == 403);
+    assert(tailnet(port, "GET", "/api/status", "", "").status == 200);
+    assert(local_password(host, port, "{\"password\":\"short\"}").status == 400);
+    assert(local_password(host, port, "{}").status == 400);
+    assert(local_password(host, port, "{\"password\":\"correct horse\"}").status == 200);
+
+    for (size_t i = 0; i < guarded_count; ++i) {
+        http_reply_t r = tailnet(port, guarded[i][0], guarded[i][1], "", "");
+        if (r.status == 200) fprintf(stderr, "open without login: %s %s\n", guarded[i][0], guarded[i][1]);
+        assert(r.status == 401 || (strstr(guarded[i][1], "..") && r.status >= 400));
+    }
+    assert(strstr(tailnet(port, "GET", "/api/status", "", "").body, "password-required"));
+    assert(tailnet(port, "GET", "/api/device", "", "").status == 200);
+    assert(tailnet(port, "GET", "/api/control-state", "", "").status == 200);
+    assert(tailnet(port, "POST", "/api/control-state", "", "").status == 200);
+    assert(tailnet(port, "POST", "/api/wake", "", "{}").status == 200);
+    assert(tailnet(port, "GET", "/", "", "").status == 200);
+
+    assert(tailnet(port, "POST", "/api/login", "", "{\"password\":\"wrong horse\"}").status == 401);
+    http_reply_t r = tailnet(port, "POST", "/api/login", "", "{\"password\":\"correct horse\",\"remember\":true}");
+    assert(r.status == 200);
+    assert(strstr(r.head, "HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=2592000"));
+    const char *at = strstr(r.head, "peerseat_session=");
+    assert(at);
+    char cookie[TR_ACCESS_TOKEN_HEX + 1];
+    snprintf(cookie, sizeof(cookie), "%s", at + strlen("peerseat_session="));
+    assert(tailnet(port, "GET", "/api/status", cookie, "").status == 200);
+    assert(tailnet(port, "POST", "/api/password", cookie, "{\"clear\":true}").status == 403);
+
+    /* Direct Network keeps its own passcode; a Tailscale login does not open it. */
+    char req[1024];
+    snprintf(req, sizeof(req), "GET /api/status HTTP/1.1\r\nHost: 127.0.0.1:%u\r\nCookie: peerseat_session=%s\r\n"
+             "Connection: close\r\n\r\n", (unsigned)direct_port, cookie);
+    assert(send_http(direct_port, req).status == 401);
+
+    /* A new password signs everyone out; removing it opens the device again. */
+    assert(local_password(host, port, "{\"password\":\"another horse\"}").status == 200);
+    assert(tailnet(port, "GET", "/api/status", cookie, "").status == 401);
+    for (int i = 0; i < 5; ++i) assert(tailnet(port, "POST", "/api/login", "", "{\"password\":\"no\"}").status == 401);
+    r = tailnet(port, "POST", "/api/login", "", "{\"password\":\"another horse\"}");
+    assert(r.status == 429 && strstr(r.head, "Retry-After: "));
+    assert(local_password(host, port, "{\"clear\":true}").status == 200);
+    assert(tailnet(port, "GET", "/api/status", "", "").status == 200);
+}
+
 int main(void) {
-    alarm(20);
+    alarm(40);
     char tmpl[] = "/tmp/tr-peers-auth-XXXXXX";
     char *dir = mkdtemp(tmpl);
     assert(dir != NULL);
@@ -270,6 +350,8 @@ int main(void) {
     snprintf(host->ts.peers[255].os, sizeof(host->ts.peers[255].os), "linux");
     host->ts.peers[255].online = true;
 
+    host->access = tr_access_open(NULL);
+    assert(host->access && !tr_access_required(host->access));
     assert(tr_host_start_http(host) == 0);
     uint16_t main_port = tailhttp_port(host->http);
     assert(main_port > 0);
@@ -426,6 +508,8 @@ int main(void) {
              "Connection: close\r\n\r\n"
              "{\"enabled\":false}");
     assert(send_http(main_port, req).status == 403);
+
+    test_password_gate(host, main_port, direct_port);
 
     tr_host_peers_stop(host);
     for (size_t i = 0; i < host->ts.peer_count; ++i) {

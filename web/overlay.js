@@ -565,6 +565,8 @@ export function initOverlay({
     $('unlockForm').reset();
     $('unlockForm').hidden = true;
     $('authForm').hidden = true;
+    $('passwordForm').reset();
+    $('passwordForm').hidden = true;
     $('authError').hidden = true;
     $('switchDirection').hidden = true;
     $('keepDirection').hidden = true;

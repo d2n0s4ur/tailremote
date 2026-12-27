@@ -516,7 +516,7 @@ export function initConnectionAuth({ showConnection, getHost, load }) {
   const connection = $('connection');
   const syncAuthViewport = () => {
     const vv = window.visualViewport;
-    if (!vv || connection.hidden || (authForm.hidden && $('unlockForm').hidden)) {
+    if (!vv || connection.hidden || (authForm.hidden && $('unlockForm').hidden && $('passwordForm').hidden)) {
       connection.style.removeProperty('--auth-lift');
       return;
     }
@@ -598,6 +598,7 @@ export function initConnectionAuth({ showConnection, getHost, load }) {
   onLanguageChange(() => {
     if (!authForm.hidden) $('connectionTitle').textContent = t('conn.authPlaceholder');
     if (!$('unlockForm').hidden) $('connectionTitle').textContent = t('unlock.title');
+    if (!$('passwordForm').hidden) $('connectionTitle').textContent = t('login.title');
   });
   authForm.onsubmit = async (event) => {
     event.preventDefault();
@@ -649,7 +650,8 @@ export function initConnectionAuth({ showConnection, getHost, load }) {
       showConnection(t('conn.connecting'));
       await load();
     } catch (error) {
-      if (error.authRequired) showAuth(true);
+      if (error.code === 'password-required') showPassword();
+      else if (error.authRequired) showAuth(true);
       else {
         unlockForm.classList.remove('invalid');
         void unlockForm.offsetWidth;
@@ -664,5 +666,47 @@ export function initConnectionAuth({ showConnection, getHost, load }) {
       $('unlockSubmit').disabled = false;
     }
   };
-  return { showAuth, showLocked };
+  const passwordForm = $('passwordForm');
+  const passwordInput = $('passwordInput');
+  const showPassword = () => {
+    showConnection(t('login.title'));
+    passwordForm.classList.remove('invalid');
+    passwordInput.removeAttribute('aria-invalid');
+    $('passwordError').hidden = true;
+    $('passwordSubmit').disabled = false;
+    passwordForm.hidden = false;
+    setTimeout(() => passwordInput.focus(), 0);
+  };
+  passwordInput.oninput = () => {
+    passwordForm.classList.remove('invalid');
+    passwordInput.removeAttribute('aria-invalid');
+    $('passwordError').hidden = true;
+  };
+  passwordForm.onsubmit = async event => {
+    event.preventDefault();
+    if ($('passwordSubmit').disabled) return;
+    // Keyboards can send the same Hangul or accented letter as different code points.
+    const password = passwordInput.value.normalize('NFC');
+    if (!password) return;
+    const remember = $('passwordRemember').checked;
+    passwordInput.value = '';
+    $('passwordSubmit').disabled = true;
+    $('passwordError').hidden = true;
+    try {
+      await api('/api/login', 'POST', { password, remember });
+      showConnection(t('conn.connecting'));
+      await load();
+    } catch (error) {
+      void passwordForm.offsetWidth;
+      passwordForm.classList.add('invalid');
+      passwordInput.setAttribute('aria-invalid', 'true');
+      $('passwordError').textContent = error.message;
+      $('passwordError').hidden = false;
+      passwordInput.focus();
+    } finally {
+      $('passwordSubmit').disabled = false;
+    }
+  };
+  // Tailscale connections use the password, Direct Network ones the passcode.
+  return { showAuth: error => (error?.code === 'password-required' ? showPassword() : showAuth()), showLocked };
 }

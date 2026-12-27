@@ -22,6 +22,7 @@ check_linker_flag(C "-Wl,-z,pack-relative-relocs" TR_HAVE_LD_PACK_REL)
 set(TAILRTC_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(TAILRTC_CRYPTO_BACKEND "openssl" CACHE STRING "" FORCE)
 set(TAILRTC_DTLS_SERVER_ONLY ON CACHE BOOL "" FORCE)
+find_package(OpenSSL 3.0 REQUIRED)
 add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../tailrtc" "${CMAKE_CURRENT_BINARY_DIR}/tailrtc")
 
 find_package(PkgConfig REQUIRED)
@@ -209,6 +210,8 @@ set(TR_LINUX_SOURCES
   src/cli/tr_cli_http.c
   src/cli/tr_cli_service.c
   src/cli/tr_cli_direct_wake.c
+  src/cli/tr_cli_password.c
+  src/host/tr_access.c
   "${TR_SHARED_DIR}/MiniQr.c"
   src/main.c
   ${TR_WL_GENERATED_SRCS}
@@ -374,6 +377,7 @@ if(BUILD_TESTING)
     tests/contracts/test_direct_token_persistence.c
     src/host/tr_host.c
     src/tr_settings.c
+    src/host/tr_access.c
     src/tr_json.c
   )
   target_include_directories(test_direct_token_persistence PRIVATE
@@ -389,7 +393,7 @@ if(BUILD_TESTING)
     -Wall -Wextra -Werror
     $<$<C_COMPILER_ID:GNU>:-Wno-format-truncation>
   )
-  target_link_libraries(test_direct_token_persistence PRIVATE tailhttp pthread)
+  target_link_libraries(test_direct_token_persistence PRIVATE OpenSSL::Crypto tailhttp pthread)
   add_test(NAME test_direct_token_persistence COMMAND test_direct_token_persistence)
 
   add_executable(test_cli_subcommands
@@ -607,6 +611,7 @@ if(BUILD_TESTING)
 
   add_executable(test_peers_auth
     tests/test_peers_auth.c
+    src/host/tr_access.c
     src/host/tr_host_http.c
     src/host/tr_host_peers.c
     src/mdns/tr_mdns.c
@@ -628,8 +633,23 @@ if(BUILD_TESTING)
     -Wall -Wextra -Werror
     $<$<C_COMPILER_ID:GNU>:-Wno-format-truncation>
   )
-  target_link_libraries(test_peers_auth PRIVATE tailhttp dl pthread)
+  target_link_libraries(test_peers_auth PRIVATE tailhttp OpenSSL::Crypto dl pthread)
   add_test(NAME test_peers_auth COMMAND test_peers_auth)
+
+  add_executable(test_access
+    tests/test_access.c
+    src/host/tr_access.c
+    src/tr_settings.c
+    src/tr_json.c
+  )
+  target_include_directories(test_access PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+  target_compile_definitions(test_access PRIVATE _GNU_SOURCE)
+  target_compile_options(test_access PRIVATE
+    -Wall -Wextra -Werror
+    $<$<C_COMPILER_ID:GNU>:-Wno-format-truncation>
+  )
+  target_link_libraries(test_access PRIVATE OpenSSL::Crypto pthread)
+  add_test(NAME test_access COMMAND test_access)
 
   add_executable(test_mdns
     tests/test_mdns.c

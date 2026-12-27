@@ -1,4 +1,4 @@
-export const I18N_VERSION = '24f378f12c84';
+export const I18N_VERSION = '5662aed36a77';
 
 export const SUPPORTED_LOCALES = [
   'en',
@@ -66,6 +66,13 @@ const EN_DICT = {
   "conn.noWebRTC": "This browser cannot show the remote desktop. Try another browser.",
   "conn.directionSwitched": "Control switched to the other desktop.",
   "conn.lost": "Connection lost.",
+  "login.title": "Enter this device's password",
+  "login.password": "Password",
+  "login.remember": "Remember this device for 30 days",
+  "login.submit": "Connect",
+  "login.wrong": "Incorrect password. Try again.",
+  "login.limited": "Too many wrong passwords. Try again later.",
+  "login.error": "Set the password again on the remote device.",
   "unlock.title": "Unlock your desktop",
   "unlock.password": "Password",
   "unlock.submit": "Unlock",
@@ -441,6 +448,10 @@ export function localizeError(raw, code, status) {
   if (code?.startsWith('unlock-')) {
     const key = code.slice(7);
     return t('unlock.' + (key === 'password' ? 'password' : ['incorrect', 'limited', 'unavailable'].includes(key) ? key : 'failed'));
+  }
+  if (code?.startsWith('password-')) {
+    const key = code.slice(9);
+    return t('login.' + (['wrong', 'limited', 'error'].includes(key) ? key : 'title'));
   }
   if (code === 'no-physical-monitor') return t('mode.noPhysicalMonitor');
   if (code === 'vdd-not-installed') {

@@ -592,7 +592,7 @@ export function initSession({
       if (error.status === 401 || error.authRequired) {
         suppressAutoReconnect = true;
         clearAutoReconnect(true);
-        ov()?.showAuth();
+        ov()?.showAuth(error);
       } else if (error.code === 'session-locked') {
         suppressAutoReconnect = true;
         clearAutoReconnect(true);

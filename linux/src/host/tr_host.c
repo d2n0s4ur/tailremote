@@ -415,6 +415,12 @@ tr_host_t *tr_host_create(const tr_host_config_t *cfg) {
         snprintf(host->hostname, sizeof(host->hostname), "linux-host");
     }
     host->device_type = detect_device_type();
+    host->access = tr_access_open(NULL);
+    if (!host->access) {
+        fprintf(stderr, "Could not read the connection password settings.\n");
+        free(host);
+        return NULL;
+    }
 
     host->direct_port = TR_DIRECT_DEFAULT_PORT;
     if (!cfg->direct_mode) {
@@ -645,6 +651,7 @@ void tr_host_destroy(tr_host_t *host) {
     pthread_mutex_destroy(&host->direct_ctrl_mu);
     pthread_mutex_destroy(&host->mu);
     tr_ts_status_free(&host->ts);
+    tr_access_free(host->access);
     free(host);
 }
 

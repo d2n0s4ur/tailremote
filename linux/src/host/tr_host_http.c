@@ -320,6 +320,92 @@ static void handle_direct_control(tr_host_t *host, tailhttp_conn_t *conn, const 
     free(json);
 }
 
+/* Ends every connection made over Tailscale; Direct Network ones have their own passcode. */
+static void close_tailnet_sessions(tr_host_t *host) {
+    tr_session_t *to_close[TR_MAX_SESSIONS];
+    int count = 0;
+    bool need_wake = false;
+    pthread_mutex_lock(&host->mu);
+    for (int i = 0; i < TR_MAX_SESSIONS; ++i) {
+        tr_session_t *s = host->sessions[i];
+        if (!s || s->direct) continue;
+        tr_host_detach_session_locked(host, s);
+        to_close[count++] = s;
+    }
+    if (count > 0) {
+        tr_host_refresh_idle_inhibit_locked(host);
+        need_wake = tr_host_update_idle_state_locked(host);
+    }
+    pthread_mutex_unlock(&host->mu);
+    if (count > 0) tr_host_sync_sleep_inhibit(host);
+    for (int i = 0; i < count; ++i) tr_host_teardown_session_resources(to_close[i]);
+    if (need_wake) tr_host_wake_reaper(host);
+}
+
+static void handle_password_change(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp_req_t *req) {
+    tr_jv_t *body = tr_json_parse(req->body ? req->body : "", req->body_len);
+    const char *password = tr_jv_str(tr_jv_get(body, "password"), NULL);
+    const bool clear = tr_jv_bool(tr_jv_get(body, "clear"), false);
+    const bool valid = clear != (password != NULL) && (clear || tr_access_password_valid(password));
+    const bool ok = valid && (clear ? tr_access_clear(host->access) : tr_access_set(host->access, password));
+    tr_json_free(body);
+    if (!valid) {
+        tailhttp_send_error(conn, 400, "Use a password of at least 8 characters.", "password-invalid", false);
+        return;
+    }
+    if (!ok) {
+        tailhttp_send_error(conn, 500, "Could not save the password.", NULL, false);
+        return;
+    }
+    close_tailnet_sessions(host);
+    if (clear) tailhttp_send_json(conn, 200, "{\"passwordSet\":false}", 21, NULL);
+    else tailhttp_send_json(conn, 200, "{\"passwordSet\":true}", 20, NULL);
+}
+
+static void handle_login(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp_req_t *req, const char *ip) {
+    tr_jv_t *body = tr_json_parse(req->body ? req->body : "", req->body_len);
+    const char *password = tr_jv_str(tr_jv_get(body, "password"), "");
+    const bool remember = tr_jv_bool(tr_jv_get(body, "remember"), false);
+    char token[TR_ACCESS_TOKEN_HEX + 1];
+    int retry_after = 0;
+    const tr_access_result_t result = tr_access_login(host->access, ip, password, remember, token, &retry_after);
+    tr_json_free(body);
+    char extra[256];
+    switch (result) {
+    case TR_ACCESS_OK: {
+        char age[32] = "";
+        if (remember) snprintf(age, sizeof(age), "; Max-Age=%d", TR_ACCESS_REMEMBER_SEC);
+        snprintf(extra, sizeof(extra),
+                 "Cache-Control: no-store\r\n"
+                 "Set-Cookie: " TR_ACCESS_COOKIE "=%s; HttpOnly; Secure; SameSite=Strict; Path=/%s\r\n", token, age);
+        tailhttp_send_json(conn, 200, "{}", 2, extra);
+        return;
+    }
+    case TR_ACCESS_LIMITED: {
+        static const char limited[] = "{\"error\":\"Too many wrong passwords. Try again later.\","
+                                      "\"code\":\"password-limited\",\"authRequired\":true}";
+        snprintf(extra, sizeof(extra), "Retry-After: %d\r\n", retry_after);
+        tailhttp_send_json(conn, 429, limited, sizeof(limited) - 1, extra);
+        return;
+    }
+    case TR_ACCESS_ERROR:
+        tailhttp_send_error(conn, 503, "The password on this device must be set again.", "password-error", true);
+        return;
+    case TR_ACCESS_WRONG:
+        break;
+    }
+    tailhttp_send_error(conn, 401, "Incorrect password.", "password-wrong", true);
+}
+
+/* What a device may ask before logging in: discovery, wake relay, and ending its own connection. */
+static bool allowed_without_password(const tailhttp_req_t *req) {
+    const bool get = strcmp(req->method, "GET") == 0, post = strcmp(req->method, "POST") == 0;
+    if (strncmp(req->path, "/api/", 5) != 0) return true;
+    return (get && strcmp(req->path, "/api/device") == 0) ||
+           ((get || post) && strcmp(req->path, "/api/control-state") == 0) ||
+           (post && strcmp(req->path, "/api/wake") == 0);
+}
+
 static void host_handle_request(tr_host_t *host, tailhttp_conn_t *conn,
                                 const tailhttp_req_t *req, bool is_direct_req) {
     /* Reject public Tailscale Funnel requests */
@@ -379,8 +465,29 @@ static void host_handle_request(tr_host_t *host, tailhttp_conn_t *conn,
         }
     }
 
+    /* Password for connections over Tailscale. The generation is read before the check, so a
+     * password change in between makes the offer fail. */
+    uint64_t auth_gen = is_direct_req ? 0 : tr_access_generation(host->access);
+    bool logged_in = true;
+    if (!is_direct_req && !local) {
+        if (tr_access_required(host->access)) {
+            if (strcmp(req->method, "POST") == 0 && strcmp(req->path, "/api/login") == 0) {
+                char caller_ip[64];
+                tr_host_get_caller_ip(host, req, is_direct_req, caller_ip, sizeof(caller_ip));
+                handle_login(host, conn, req, caller_ip);
+                return;
+            }
+            char cookie[128] = {0};
+            logged_in = tailhttp_cookie(req, TR_ACCESS_COOKIE, cookie, sizeof(cookie)) &&
+                        tr_access_check(host->access, cookie);
+        }
+        if (!logged_in && !allowed_without_password(req)) {
+            tailhttp_send_error(conn, 401, "Password required.", "password-required", true);
+            return;
+        }
+    }
+
     /* Direct Network authentication */
-    uint64_t direct_auth_gen = 0;
     bool direct_cookie_auth = false;
     bool clear_stale_cookie = false;
     if (is_direct_req) {
@@ -486,7 +593,7 @@ static void host_handle_request(tr_host_t *host, tailhttp_conn_t *conn,
             pthread_mutex_unlock(&host->mu);
             if (cur_tok[0] && tailhttp_const_time_eq(cookie_val, cur_tok)) {
                 direct_cookie_auth = true;
-                direct_auth_gen = gen;
+                auth_gen = gen;
             } else {
                 auth_record_failure(host, req->peer_ip);
                 retry_after = auth_rate_limit_retry_after(host, req->peer_ip);
@@ -553,6 +660,15 @@ static void host_handle_request(tr_host_t *host, tailhttp_conn_t *conn,
         return;
     }
 
+    if (strcmp(req->method, "POST") == 0 && strcmp(req->path, "/api/password") == 0) {
+        if (!local) {
+            tailhttp_send_error(conn, 403, "Local access required.", NULL, false);
+            return;
+        }
+        handle_password_change(host, conn, req);
+        return;
+    }
+
     if ((strcmp(req->method, "GET") == 0 || strcmp(req->method, "POST") == 0) &&
         strcmp(req->path, "/api/control-state") == 0) {
         tr_host_handle_control_state(host, conn, req, is_direct_req);
@@ -560,7 +676,7 @@ static void host_handle_request(tr_host_t *host, tailhttp_conn_t *conn,
     }
 
     if (strcmp(req->method, "POST") == 0 && strcmp(req->path, "/api/offer") == 0) {
-        tr_host_handle_offer(host, conn, req, is_direct_req, direct_auth_gen);
+        tr_host_handle_offer(host, conn, req, is_direct_req, auth_gen);
         return;
     }
 
@@ -605,7 +721,7 @@ static void host_handle_request(tr_host_t *host, tailhttp_conn_t *conn,
     /* SPA entry points & static web/ assets */
     if (strcmp(req->path, "/") == 0 || strcmp(req->path, "/index.html") == 0 ||
         strncmp(req->path, "/display/", 9) == 0) {
-        bool allow_inline = !is_direct_req || direct_cookie_auth;
+        bool allow_inline = is_direct_req ? direct_cookie_auth : logged_in;
         const char *extra = clear_stale_cookie
             ? "Cache-Control: no-store\r\n" TR_CLEAR_AUTH_COOKIE_HDR
             : NULL;

@@ -141,6 +141,7 @@ static char *build_status_json(tr_host_t *host, const tailhttp_req_t *req, bool 
     tr_jb_key(&jb, "update");
     write_update_json(&jb, &host->update, host->update_error, false);
 
+    if (local) tr_jb_kv_bool(&jb, "passwordSet", tr_access_required(host->access));
     if (local && !host->cfg.direct_mode) {
         bool dn_enabled = (host->direct_http != NULL);
         uint16_t dn_port = host->direct_port ? host->direct_port : TR_DIRECT_DEFAULT_PORT;
