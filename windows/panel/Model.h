@@ -3,7 +3,10 @@
 #include "I18n.h"
 #include "SettingsStore.h"
 #include "Tailnet.h"
+#include <winsock2.h>
 #include <windows.h>
+#include <iphlpapi.h>
+#include <tlhelp32.h>
 #include "Json.h"
 #include <cstdint>
 #include <string>
@@ -30,6 +33,7 @@ struct DirectAddress {
 };
 struct Snapshot {
     std::wstring name, networkError, url;
+    std::wstring portOwner; // another program on the host's port, such as TailRemote
     int displays = 0, connections = 0;
     bool reachable = false, login = false, remoteUnlock = false, writeFailed = false;
     bool passwordSet = false;
@@ -117,6 +121,33 @@ inline tv::JsonDoc request(const tv::http::Connection &connection, const wchar_t
     if (!doc) return fail("invalid response");
     return doc;
 }
+// Name of the program listening on the host's port, if it is not PeerSeat.
+inline std::wstring foreignPortOwner() {
+    std::vector<uint8_t> buf;
+    DWORD size = 16 * 1024, rc = ERROR_INSUFFICIENT_BUFFER;
+    for (int i = 0; i < 3 && rc == ERROR_INSUFFICIENT_BUFFER; ++i) {
+        buf.resize(size);
+        rc = GetExtendedTcpTable(buf.data(), &size, FALSE, AF_INET, TCP_TABLE_OWNER_PID_LISTENER, 0);
+    }
+    if (rc != NO_ERROR) return {};
+    const auto *table = reinterpret_cast<const MIB_TCPTABLE_OWNER_PID *>(buf.data());
+    DWORD pid = 0;
+    for (DWORD i = 0; i < table->dwNumEntries; ++i) {
+        const auto &row = table->table[i];
+        if (ntohs(static_cast<u_short>(row.dwLocalPort)) == apiPort()) pid = row.dwOwningPid;
+    }
+    if (!pid) return {};
+    std::wstring name;
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE) return {};
+    PROCESSENTRY32W pe{sizeof(pe)};
+    for (BOOL ok = Process32FirstW(snap, &pe); ok; ok = Process32NextW(snap, &pe))
+        if (pe.th32ProcessID == pid) { name = pe.szExeFile; break; }
+    CloseHandle(snap);
+    if (!_wcsicmp(name.c_str(), L"PeerSeat.exe")) return {};
+    if (name.size() > 4 && !_wcsicmp(name.c_str() + name.size() - 4, L".exe")) name.resize(name.size() - 4);
+    return name;
+}
 inline Snapshot fetch(std::optional<bool> setting) {
     Snapshot s;
     s.writeFailed = setting.has_value();
@@ -131,8 +162,10 @@ inline Snapshot fetch(std::optional<bool> setting) {
             s.writeFailed = false;
     }
     auto statusDoc = request(conn, L"/api/status");
-    if (!statusDoc)
+    if (!statusDoc) {
+        s.portOwner = foreignPortOwner();
         return s;
+    }
     auto status = statusDoc.root();
     s.skippedUpdateVersion = status.str("skippedUpdateVersion");
     s.name = wide(status.str("name"));

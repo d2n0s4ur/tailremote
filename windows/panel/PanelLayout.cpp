@@ -158,6 +158,15 @@ static TsLinkLayout computeTsLinkLayout() {
     return out;
 }
 
+// The port conflict text explains what to do, so it may take several lines.
+static int portHintWidthDip() { return std::max(24, tsVisibleRightEdgeDip() - 88); }
+static int portHintHeightDip() {
+    const float scale = float(dpi * textScale) / 9600.0f;
+    if (!fmtRegular || scale <= 0.0f) return 18;
+    return std::max(18, int(std::ceil(measureWrappedTextHeight(controls[HintLabel].text, fmtRegular.Get(),
+                                                               pxf(float(portHintWidthDip()))) / scale)) + 2);
+}
+
 bool isTailscaleUnexpectedError() {
     if (!model.url.empty() || model.networkError.empty() || isTailscaleHttpsRequired())
         return false;
@@ -170,6 +179,8 @@ float desiredCardHeight() {
     if (shareTab == ShareTab::Tailscale) {
         if (!model.url.empty())
             return 120.0f;
+        if (!model.portOwner.empty())
+            return std::max(72.0f, float(36 + portHintHeightDip() + 16));
         if (isTailscaleNotInstalled()) {
             TsLinkLayout l = computeTsLinkLayout();
             return l.wrapped ? std::max(90.0f, float(l.linkYOffset + l.linkH + 16)) : 72.0f;
@@ -303,7 +314,10 @@ void layout() {
                 std::max(116, width - 72));
             putScrollable(id, 36, cardTop + 68, buttonW, 32);
         }
-        if (isTailscaleNotInstalled() && fmtRegular) {
+        if (!model.portOwner.empty() && fmtRegular) {
+            putScrollable(HintLabel, 88, cardTop + 36, portHintWidthDip(), portHintHeightDip());
+            putScrollable(TsGetTailscale, 0, 0, 0, 0);
+        } else if (isTailscaleNotInstalled() && fmtRegular) {
             TsLinkLayout l = computeTsLinkLayout();
             putScrollable(HintLabel, 88, cardTop + 36, l.hintW, l.hintH);
             putScrollable(TsGetTailscale, l.linkX, cardTop + l.linkYOffset, l.linkW, l.linkH);
@@ -461,6 +475,8 @@ void render(bool forceLayout) {
     std::wstring hintText;
     if (!hasFetched)
         hintText = T(tv::i18n::Key::HintStartingHost);
+    else if (!model.portOwner.empty())
+        hintText = tv::i18n::format(T(tv::i18n::Key::HintPortInUse), L"{app}", model.portOwner);
     else if (!model.reachable)
         hintText = T(tv::i18n::Key::HintWaitingHost);
     else if (!model.url.empty() && !model.displays)
@@ -479,9 +495,10 @@ void render(bool forceLayout) {
         hintText = T(tv::i18n::Key::HintConnectingTailscale);
     set(HintLabel, hintText);
 
-    const bool nextErrHint = model.url.empty() && !model.networkError.empty();
+    const bool nextErrHint = !model.portOwner.empty() || (model.url.empty() && !model.networkError.empty());
     if (nextErrHint != c.errHint) {
         c.errHint = nextErrHint;
+        needLayout = true;
         invalidateControl(HintLabel);
     }
 

@@ -36,6 +36,8 @@ PeerSeat is not signed with a paid developer certificate, so the system warns yo
 - **Windows:** in the SmartScreen dialog choose **More info → Run anyway**.
 - **Linux:** install the `.deb` or `.pkg.tar.zst`, then run `systemctl --user enable --now peerseat-host.service`. See the [support matrix](linux/README.md).
 
+If TailRemote is installed, quit it first. On Windows with Remote Unlock, also stop its service (`Stop-Service TailRemote` in an administrator PowerShell) or uninstall it.
+
 Then:
 
 1. Enable HTTPS certificates in the [Tailscale admin console](https://login.tailscale.com/admin/dns), or switch PeerSeat to **LAN / VPN** mode.

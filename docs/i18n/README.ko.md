@@ -36,6 +36,8 @@
 - **Windows:** SmartScreen 창에서 **추가 정보 → 실행**을 선택합니다.
 - **Linux:** `.deb` 또는 `.pkg.tar.zst`를 설치하고 `systemctl --user enable --now peerseat-host.service`를 실행합니다. [지원 환경](../../linux/README.md)을 참고하세요.
 
+TailRemote가 설치되어 있다면 먼저 종료하세요. Windows에서 원격 잠금 해제를 켜 두었다면 서비스도 중지하거나(관리자 PowerShell에서 `Stop-Service TailRemote`) TailRemote를 제거해야 합니다.
+
 설치한 뒤:
 
 1. [Tailscale 관리 콘솔](https://login.tailscale.com/admin/dns)에서 HTTPS 인증서를 켜거나, PeerSeat를 **LAN / VPN** 모드로 바꿉니다.

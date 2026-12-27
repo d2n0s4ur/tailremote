@@ -151,6 +151,7 @@ constexpr char kEnBlob[] =
     "Remove\0"
     "Use at least 8 characters.\0"
     "Could not save the password. Try again.\0"
+    "{app} is using the port PeerSeat needs. Quit it, or stop its Windows service.\0"
     "Enabled, but no active network connection was found.\0"
     "Could not load devices. Press F5 to try again.\0"
     "The clipboard is busy. Please try again.\0"

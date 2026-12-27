@@ -96,7 +96,8 @@ constexpr char kZhHansBlob[] =
     "保存\0"
     "移除\0"
     "请至少使用 8 个字符。\0"
-    "无法保存密码，请重试。\0";
+    "无法保存密码，请重试。\0"
+    "{app} 正在占用 PeerSeat 所需的端口。请退出该程序或停止其 Windows 服务。\0";
 
 
 constexpr char kZhHantBlob[] =
@@ -197,7 +198,8 @@ constexpr char kZhHantBlob[] =
     "儲存\0"
     "移除\0"
     "請至少使用 8 個字元。\0"
-    "無法儲存密碼，請再試一次。\0";
+    "無法儲存密碼，請再試一次。\0"
+    "{app} 正在使用 PeerSeat 所需的連接埠。請結束該程式或停止其 Windows 服務。\0";
 
 
 constexpr char kJaBlob[] =
@@ -298,7 +300,8 @@ constexpr char kJaBlob[] =
     "保存\0"
     "削除\0"
     "8文字以上で入力してください。\0"
-    "パスワードを保存できませんでした。もう一度お試しください。\0";
+    "パスワードを保存できませんでした。もう一度お試しください。\0"
+    "{app} が PeerSeat に必要なポートを使用しています。終了するか、Windows サービスを停止してください。\0";
 
 
 constexpr char kKoBlob[] =
@@ -399,7 +402,8 @@ constexpr char kKoBlob[] =
     "저장\0"
     "삭제\0"
     "8자 이상 입력하세요.\0"
-    "비밀번호를 저장하지 못했습니다. 다시 시도하세요.\0";
+    "비밀번호를 저장하지 못했습니다. 다시 시도하세요.\0"
+    "{app}가 PeerSeat에 필요한 포트를 쓰고 있습니다. 종료하거나 Windows 서비스를 중지하세요.\0";
 
 
 constexpr char kDeBlob[] =
@@ -500,7 +504,8 @@ constexpr char kDeBlob[] =
     "Speichern\0"
     "Entfernen\0"
     "Mindestens 8 Zeichen verwenden.\0"
-    "Passwort konnte nicht gespeichert werden. Versuche es erneut.\0";
+    "Passwort konnte nicht gespeichert werden. Versuche es erneut.\0"
+    "{app} belegt den Port, den PeerSeat braucht. Beende es oder stoppe seinen Windows-Dienst.\0";
 
 
 constexpr char kFrBlob[] =
@@ -601,7 +606,8 @@ constexpr char kFrBlob[] =
     "Enregistrer\0"
     "Supprimer\0"
     "Utilisez au moins 8 caractères.\0"
-    "Impossible d’enregistrer le mot de passe. Réessayez.\0";
+    "Impossible d’enregistrer le mot de passe. Réessayez.\0"
+    "{app} utilise le port nécessaire à PeerSeat. Quittez-le ou arrêtez son service Windows.\0";
 
 
 constexpr char kEsBlob[] =
@@ -702,7 +708,8 @@ constexpr char kEsBlob[] =
     "Guardar\0"
     "Quitar\0"
     "Usa al menos 8 caracteres.\0"
-    "No se pudo guardar la contraseña. Inténtalo de nuevo.\0";
+    "No se pudo guardar la contraseña. Inténtalo de nuevo.\0"
+    "{app} usa el puerto que necesita PeerSeat. Ciérralo o detén su servicio de Windows.\0";
 
 
 constexpr char kPtBlob[] =
@@ -803,4 +810,5 @@ constexpr char kPtBlob[] =
     "Salvar\0"
     "Remover\0"
     "Use pelo menos 8 caracteres.\0"
-    "Não foi possível salvar a senha. Tente novamente.\0";
+    "Não foi possível salvar a senha. Tente novamente.\0"
+    "{app} está usando a porta de que o PeerSeat precisa. Feche-o ou pare o serviço dele no Windows.\0";

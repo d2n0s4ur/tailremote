@@ -138,6 +138,8 @@ enum class Key {
     PasswordTooShort,
     PasswordFailed,
 
+    HintPortInUse, // "{app}"
+
     // English-only technical errors (non-English tables omit these and fall back to kEn)
     DirectStatusNoInterface,
     DevicesLoadFailed,
