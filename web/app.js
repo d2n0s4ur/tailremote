@@ -179,6 +179,65 @@ function startViewer() {
     return target;
   }
 
+  // Windows: while connected, a virtual display is the host's only display. Holds that display's id.
+  const SOLO_KEY = 'peerseat.virtualOnly';
+  const soloWanted = () => Boolean(readStorage('localStorage', SOLO_KEY));
+  let soloBusy = false;
+  let soloMissedChange = false;
+  let soloAttemptAt = -Infinity;
+
+  /** Moves to the virtual display and switches the monitors off, or the reverse. Throws if the host refuses. */
+  async function applySolo(on) {
+    if (soloBusy || !getCurrent()?.id || !display || !host) return;
+    soloBusy = true;
+    soloAttemptAt = performance.now();
+    const generation = beginSelection();
+    const current = () => isSelectionCurrent(generation) && getCurrent()?.id;
+    try {
+      if (on && !display.isVirtual) {
+        const fixed = parseSize(savedPrefs(readStorage('localStorage', SOLO_KEY)).resolution);
+        const size = { ...viewerMatchTarget(host.platform, { virtual: true }), ...fixed };
+        const created = await api('/api/displays', 'POST', { ...size, temporary: true });
+        if (!current()) return;
+        host = { ...host, displays: [...host.displays.filter((d) => !d.isVirtual), created] };
+        await selectDisplay(created, false, generation, false);
+        if (!current()) return;
+      }
+      if (!display.isVirtual) return;
+      const updated = await postDisplayMode(display, { only: on, sessionID: getCurrent().id });
+      if (!current()) return;
+      if (on) {
+        writeStorage('localStorage', SOLO_KEY, updated.id);
+        host = { ...host, displays: [updated] };
+        setDisplay(updated);
+        displaySwitcher?.refresh();
+        refreshBadges();
+        if (updated.reconnectRequired) await session.connect();
+        return;
+      }
+      const status = await api('/api/status');
+      if (!current()) return;
+      host = status;
+      const monitor = status.displays.find((d) => d.primary && !d.isVirtual) || status.displays.find((d) => !d.isVirtual);
+      if (monitor) await selectDisplay(monitor, false, generation, false);
+    } finally {
+      soloBusy = false;
+      const active = getCurrent();
+      if (soloMissedChange && active) createDisplayConfigHandler(active)();
+      soloMissedChange = false;
+    }
+  }
+
+  function applyOnConnect() {
+    if (!soloWanted() || !host?.soloDisplay) {
+      applyResolutionOnConnect();
+      return;
+    }
+    // Asked for again after every reconnect: the host may have put the monitors back in between.
+    if (soloBusy || performance.now() - soloAttemptAt < 10000) return;
+    applySolo(true).catch((error) => transfer.showToast(error.message, 6000));
+  }
+
   function applyResolutionOnConnect() {
     if (!prefs || !display || prefs.resolution === 'host' || manualModeDisplay === display.id) return;
     // A mode change can itself cause a reconnect; do not go round in circles.
@@ -504,6 +563,10 @@ function startViewer() {
   function createDisplayConfigHandler(activeSession) {
     return async () => {
       if (getCurrent() !== activeSession) return;
+      if (soloBusy) { // our own change; it selects the right display itself
+        soloMissedChange = true;
+        return;
+      }
       const gen = selectionGeneration;
       try {
         const status = await api('/api/status');
@@ -545,8 +608,15 @@ function startViewer() {
     getPrefs,
     refreshSound,
     scheduleHide,
+    onDisplayGone: () => {
+      // The monitors came back during a long drop, so the virtual display is not there any more.
+      if (!soloWanted() || !display?.isVirtual) return false;
+      soloAttemptAt = -Infinity;
+      load();
+      return true;
+    },
     onFirstFrame: () => {
-      applyResolutionOnConnect();
+      applyOnConnect();
       if (!hasPlayedFirstFrame) {
         hasPlayedFirstFrame = true;
         initialHideUntil = performance.now() + 2800;
@@ -666,6 +736,18 @@ function startViewer() {
     getPrefs,
     applyResolution,
     setManualMode: (id) => { manualModeDisplay = id; },
+    soloWanted,
+    setSolo: async (on) => {
+      const saved = readStorage('localStorage', SOLO_KEY) || '';
+      if (!on) writeStorage('localStorage', SOLO_KEY, '');
+      try {
+        await applySolo(on);
+      } catch (error) {
+        writeStorage('localStorage', SOLO_KEY, saved);
+        throw error;
+      }
+    },
+    forgetSolo: () => writeStorage('localStorage', SOLO_KEY, ''),
     getSwapCtrlCmd,
     setSwapCtrlCmd,
     getCurrent,

@@ -1,4 +1,4 @@
-export const I18N_VERSION = '9b26bace1972';
+export const I18N_VERSION = '2fc12739034f';
 
 export const SUPPORTED_LOCALES = [
   'en',
@@ -152,6 +152,11 @@ const EN_DICT = {
   "mode.onConnect": "When connecting",
   "mode.keepHost": "Keep host resolution",
   "mode.notExact": "This monitor has no mode that matches exactly. Use a virtual display for the exact size.",
+  "mode.screen": "Screen to use",
+  "mode.screenMonitor": "The PC’s monitor",
+  "mode.screenVirtual": "Virtual display only",
+  "mode.screenNote": "With the virtual display, every window moves to it and the PC’s monitors stay off until you disconnect.",
+  "mode.screenNeedsUnlock": "To work on a virtual display alone, turn on Remote Unlock in the PeerSeat app on the PC first.",
   "mode.hostResolution": "Host resolution",
   "transfer.uploadFailed": "Upload failed.",
   "transfer.networkError": "Network error during upload.",

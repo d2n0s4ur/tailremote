@@ -152,6 +152,7 @@ add_library(host STATIC
   host/I18n.cpp
   host/updater/Updater.cpp
   host/updater/UpdaterApply.cpp
+  host/SoloDisplay.cpp
   host/VirtualDisplay.cpp
   host/VirtualDisplayPackage.cpp
 )
@@ -236,6 +237,10 @@ if(TAILREMOTE_BUILD_TESTS)
 
   add_executable(test_viewer tests/test_viewer.cpp)
   add_test(NAME test_viewer COMMAND test_viewer)
+
+  add_executable(test_solo_display tests/test_solo_display.cpp)
+  target_link_libraries(test_solo_display PRIVATE host)
+  add_test(NAME test_solo_display COMMAND test_solo_display)
 
   add_executable(test_capture_fit tests/test_capture_fit.cpp)
   target_include_directories(test_capture_fit PRIVATE host)
@@ -333,7 +338,7 @@ if(TAILREMOTE_BUILD_TESTS)
   add_test(NAME test_wgc_seh COMMAND test_wgc_seh)
 
   if(MSVC)
-    foreach(_tv_test test_json test_viewer test_capture_fit test_software_pipeline test_encoder_async test_transfer_path test_miniqr test_tailopus test_lzma_bcj test_wake_on_lan test_direct_network test_input test_wheel test_tailnet_serve test_session_bitrate test_transfer_download test_privileged_boundaries test_peers_auth test_peer_discovery test_wgc_seh)
+    foreach(_tv_test test_json test_viewer test_solo_display test_capture_fit test_software_pipeline test_encoder_async test_transfer_path test_miniqr test_tailopus test_lzma_bcj test_wake_on_lan test_direct_network test_input test_wheel test_tailnet_serve test_session_bitrate test_transfer_download test_privileged_boundaries test_peers_auth test_peer_discovery test_wgc_seh)
       target_compile_options(${_tv_test} PRIVATE /utf-8)
     endforeach()
   endif()

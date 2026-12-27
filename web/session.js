@@ -31,6 +31,7 @@ export function initSession({
   scheduleHide,
   onFirstFrame,
   onDisplayChange,
+  onDisplayGone,
   onSessionReady,
   getInput,
   getTransfer,
@@ -603,6 +604,8 @@ export function initSession({
         ov()?.showConnection(t('conn.reverseControl', { name: host.name }), true);
         $('reconnect').hidden = $('addVirtualButton').hidden = true;
         $('switchDirection').hidden = $('keepDirection').hidden = false;
+      } else if (error.status === 404 && onDisplayGone?.()) {
+        // The page starts over with the displays there are now.
       } else if (error.status && error.status >= 400 && error.status < 500) {
         suppressAutoReconnect = true;
         clearAutoReconnect(true);

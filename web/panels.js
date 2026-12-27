@@ -45,6 +45,9 @@ export function installPanels({
   getPrefs,
   applyResolution,
   setManualMode,
+  soloWanted,
+  setSolo,
+  forgetSolo,
   getSwapCtrlCmd,
   setSwapCtrlCmd,
   getCurrent,
@@ -241,6 +244,38 @@ export function installPanels({
     };
   }
 
+  /** Windows: work on a virtual display alone, with the PC's monitors off, for as long as someone is connected. */
+  function addSoloField(box) {
+    const { soloDisplay } = getHost();
+    if (soloDisplay === undefined) return; // not a Windows host, or an older one
+    const field = el('div', null, 'field');
+    const label = el('span', t('mode.screen'));
+    label.title = label.textContent;
+    const select = document.createElement('select');
+    select.dataset.solo = '';
+    select.setAttribute('aria-label', t('mode.screen'));
+    select.append(new Option(t('mode.screenMonitor'), ''), new Option(t('mode.screenVirtual'), '1'));
+    select.value = soloDisplay && soloWanted() ? '1' : '';
+    select.disabled = !soloDisplay;
+    const note = el('p', t(soloDisplay ? 'mode.screenNote' : 'mode.screenNeedsUnlock'), 'sub');
+    note.setAttribute('role', 'status');
+    field.append(label, select);
+    box.append(field, note);
+    select.onchange = async () => {
+      const on = Boolean(select.value);
+      select.disabled = true;
+      try {
+        await setSolo(on);
+        if (note.isConnected) closePanel();
+      } catch (error) {
+        select.value = on ? '' : '1';
+        note.textContent = error.message;
+      } finally {
+        select.disabled = false;
+      }
+    };
+  }
+
   async function openDisplayPanel(trigger = $('displayButton')) {
     if (!openPanel(t('toolbar.display'), trigger, 'display')) return;
     const listBox = el('div', null, 'displaySection');
@@ -288,7 +323,7 @@ export function installPanels({
             const removalGeneration = getSelectionGeneration();
             try {
               await api('/api/displays/' + encodeURIComponent(d.id), 'DELETE');
-              if (!isSelectionCurrent(removalGeneration)) return;
+              forgetSolo(); // removed on purpose, so do not bring it back
               closePanel();
               if (getDisplay()?.id === d.id) {
                 const refreshed = await api('/api/status');
@@ -439,6 +474,7 @@ export function installPanels({
           if (activeMeta) activeMeta.textContent = formatDisplayMeta(getDisplay());
           renderModeControls(getHost());
         });
+        addSoloField(controlsBox);
         modeHost = el('div', null, 'modeHost');
         controlsBox.append(modeHost);
         renderModeControls(hostSnapshot);

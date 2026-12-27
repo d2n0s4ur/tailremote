@@ -1,5 +1,6 @@
 #include "DisplayModes.h"
 #include "SmallContainers.h"
+#include "SoloDisplay.h"
 #include "VirtualDisplay.h"
 #include <algorithm>
 #include <functional>
@@ -78,6 +79,7 @@ void writeRow(MutJsonVal out, const Display& d) {
        .set("primary", d.primary)
        .set("isVirtual", isVirt)
        .set("canRestore", saved)
+       .set("only", isVirt && solo::active())
        .set("gpu", d.gpu)
        .set("hdr", d.hdr);
 }

@@ -2,6 +2,7 @@
 #include "DisplayModes.h"
 #include "media/DesktopSync.h"
 #include "Service.h"
+#include "SoloDisplay.h"
 #include "VirtualDisplay.h"
 #include "media/VirtualDisplayPolicy.h"
 #include "WakeOnLAN.h"
@@ -307,6 +308,7 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
                .set("remoteUnlock", hasService)
                .set("displayModes", physicalModes)
                .set("virtualDisplays", physicalModes)
+               .set("soloDisplay", physicalModes && solo::available())
                .set("virtualDisplayDriverInstalled", vddState != vdd::DriverState::NotInstalled)
                .set("virtualDisplayDriverDisabled", vddState == vdd::DriverState::Disabled);
         auto sessArr = payload.addArr("sessions");
@@ -513,7 +515,16 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
         if (d == list.end()) return replyError(res, "Display unavailable", 404);
         const bool isVirt = vdd::isVirtualOutput(d->name);
         bool ok = false;
-        if (body.boolean("restore", false)) {
+        if (isVirt && body["only"].isBool()) {
+            std::string soloErr;
+            { // whatever happens below, the monitors are looked after once nobody is connected
+                std::lock_guard lock(mutex);
+                restorePending = true;
+                idleSince.reset();
+            }
+            ok = body["only"].boolean() ? solo::begin(soloErr) : solo::release();
+            if (!ok) return replyError(res, soloErr.empty() ? "Could not turn the monitors back on." : soloErr, 422);
+        } else if (body.boolean("restore", false)) {
             ok = isVirt ? true : modes::restore(*d);
         } else {
             auto dimension = [&](const char* field, int& outVal) -> bool {
@@ -530,6 +541,8 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
                 std::string vErr;
                 ok = vdd::setVirtualDisplay(reqW, reqH, hiDPI, vErr);
                 if (!ok) return replyError(res, vErr.empty() ? "Could not update virtual display mode." : vErr, 422);
+                // Reloading the driver for a new size turns the monitors on for a moment.
+                if (solo::requested() && !solo::active() && !solo::begin(vErr)) solo::release();
             } else {
                 int scale = hiDPI ? 2 : 1;
                 std::string modeErr;
@@ -583,7 +596,7 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
                     continue;
                 }
                 auto next = std::find_if(list.begin(), list.end(), matches);
-                if (old != before.end() && next != list.end() && !EqualRect(&old->bounds, &next->bounds))
+                if (old != before.end() && (next == list.end() || !EqualRect(&old->bounds, &next->bounds)))
                     toNotify.push_back(active.session);
             }
         }
@@ -615,6 +628,12 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
             return replyError(res, "Invalid display dimensions", 400);
         bool hiDPI = body.boolean("hiDPI", false);
         std::unique_lock modeLock(state.displayModeMutex);
+        if (body.boolean("temporary", false)) { // only for this visit: put the layout back afterwards
+            solo::remember();
+            std::lock_guard lock(mutex);
+            restorePending = true;
+            idleSince.reset();
+        }
         if (!vdd::isDriverInstalled()) {
             if (vdd::isProcessElevated()) {
                 int pxW = vdd::policy::virtualPixelSide(reqW, hiDPI, 640);
@@ -673,6 +692,7 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
             if (d == list.end()) return replyError(res, "Virtual display not found.", 404);
             const std::string removedId = d->id;
             std::string err;
+            solo::end(); // if this fails, Windows turns a monitor on once the virtual display is gone
             if (!vdd::removeVirtualDisplay(err))
                 return replyError(res, err.empty() ? "Could not remove virtual display." : err, 500);
             {

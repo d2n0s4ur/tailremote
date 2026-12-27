@@ -66,6 +66,8 @@ Open **Display** in the viewer toolbar and set **When connecting**: keep the hos
 
 A monitor can only show sizes it supports. If yours is not in the list, the closest one of the same shape is used. For the exact size, choose **Add virtual display**. That is an extra screen, so windows on the host's monitor do not move to it.
 
+On a Windows host with Remote Unlock turned on, set **Screen to use** to **Virtual display only** to have everything on the virtual display at the size you chose. The PC's monitors go off while you are connected, and the old layout comes back about 10 seconds after the last viewer disconnects. If PeerSeat stops unexpectedly, the monitors come back when it starts again, or after a restart of the PC. On the PC itself, **Win+P** also turns them on.
+
 ### Connection password
 
 Choose **Set Password** in the PeerSeat window (macOS / Windows), or run `peerseat password set` (all systems, the only way on Linux). Devices then have to enter it once, and can stay signed in for 30 days. Changing it disconnects everyone and signs every device out. If you forget it, set a new one on the host.

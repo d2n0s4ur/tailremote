@@ -6,6 +6,7 @@
 #include "Firewall.h"
 #include "Service.h"
 #include "SettingsStore.h"
+#include "SoloDisplay.h"
 #include "VirtualDisplay.h"
 #include "WinFs.h"
 #include <algorithm>
@@ -518,17 +519,20 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
                     if (restorePending && sessions.empty()) {
                         auto now=Clock::now();
                         if (!idleSince) idleSince=now;
-                        if (now-*idleSince >= std::chrono::seconds(3)) {
+                        // Longer for the virtual display, so a short drop does not flash the monitors.
+                        if (now-*idleSince >= std::chrono::seconds(solo::requested() ? 10 : 3)) {
                             shouldRestore = true;
                         }
                     }
                 }
                 if (shouldRestore) {
                     std::lock_guard modeLock(state.displayModeMutex);
+                    // Can take seconds, so not under `mutex`. The monitors' own modes come back only once they are on.
+                    const bool monitorsOn = solo::end();
                     std::lock_guard lock(mutex);
                     if (restorePending && sessions.empty() &&
                         idleSince && (Clock::now() - *idleSince >= std::chrono::seconds(3))) {
-                        restorePending = !restoreModes();
+                        restorePending = !monitorsOn || !restoreModes();
                         idleSince = Clock::now();
                     }
                 }
@@ -593,6 +597,10 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
             if ((online && ticks % 100 == 0) || (!online && ticks % 40 == 0)) refresh();
         }
         if (powerActive) SetThreadExecutionState(ES_CONTINUOUS);
+        if (state.physicalModes) { // first of all: a stopping service may be ended early
+            std::lock_guard modeLock(state.displayModeMutex);
+            solo::end();
+        }
         server.stop();
     });
     if (options && options->listening) options->listening(state.port);
@@ -603,7 +611,10 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
     directMdns.stop();
     updaterMgr.setOnStateChanged(nullptr);
     sessions.clear();
-    if (state.physicalModes) restoreModes();
+    if (state.physicalModes) {
+        solo::end();
+        restoreModes();
+    }
     return true;
 }
 }

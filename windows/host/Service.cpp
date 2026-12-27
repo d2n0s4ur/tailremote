@@ -389,9 +389,13 @@ bool triggerRemoteSas() {
     return SetEvent(evt) != FALSE;
 }
 
+bool remoteUnlockReady() {
+    WinHandle event{OpenEventW(EVENT_MODIFY_STATE, FALSE, kSasEventName)};
+    return bool(event);
+}
+
 bool lockForRemote() {
-    WinHandle remoteUnlock{OpenEventW(EVENT_MODIFY_STATE, FALSE, kSasEventName)};
-    if (!remoteUnlock) return false;
+    if (!remoteUnlockReady()) return false;
     syncThreadInputDesktop();
     return LockWorkStation() != FALSE;
 }
