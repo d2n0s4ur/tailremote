@@ -16,6 +16,7 @@
 #include <shellapi.h>
 #include <shlobj.h>
 #include <shlwapi.h>
+#include <wtsapi32.h>
 
 #include <WebView2.h>
 
@@ -37,7 +38,7 @@ constexpr wchar_t kClass[] = L"PeerSeatViewer";
 constexpr wchar_t kOwnOrigin[] = L"https://viewer.peerseat.invalid"; // served from Pages.h, never the network
 constexpr wchar_t kRuntimeUrl[] = L"https://developer.microsoft.com/microsoft-edge/webview2/";
 
-enum : UINT { WmKey = WM_APP + 1, WmToggled = WM_APP + 2 };      // hook thread -> window
+enum : UINT { WmKey = WM_APP + 1, WmToggled = WM_APP + 2, WmReleaseAll = WM_APP + 3 };      // hook thread -> window
 enum : UINT { TmStart = WM_APP + 10, TmStop = WM_APP + 11 };      // window -> hook thread
 constexpr UINT_PTR CmdInfo = 0x110; // system menu
 enum : UINT_PTR { TimerProbe = 1 };
@@ -99,7 +100,7 @@ Com<ICoreWebView2Environment> environment;
 Com<ICoreWebView2Controller> controller;
 Com<ICoreWebView2> webview;
 std::wstring targetUrl, allowedOrigin, probeFile, runtimeVersion, pageTitle;
-bool active = false, stageFocused = false, capturing = false, suspendedUi = false, fullscreen = false;
+bool active = false, sessionLocked = false, stageFocused = false, capturing = false, suspendedUi = false, fullscreen = false;
 WINDOWPLACEMENT savedPlacement{sizeof(WINDOWPLACEMENT)};
 unsigned capturedCount = 0;
 
@@ -115,14 +116,20 @@ HHOOK hook = nullptr;
 KeyCapture capture;
 
 LRESULT CALLBACK onKey(int code, WPARAM wp, LPARAM lp) {
-    if (code != HC_ACTION || !hookWanted.load(std::memory_order_relaxed)) return CallNextHookEx(nullptr, code, wp, lp);
+    if (code != HC_ACTION || !hookWanted.load(std::memory_order_relaxed) ||
+        GetForegroundWindow() != window) // never hold a key back from the lock screen or another window
+        return CallNextHookEx(nullptr, code, wp, lp);
     const auto &k = *reinterpret_cast<const KBDLLHOOKSTRUCT *>(lp);
     const bool down = !(k.flags & LLKHF_UP);
-    const auto d = capture.handle(k.vkCode, down);
+    // The low bit reports a press since the last call, so every button is read each time.
+    bool clicked = false;
+    for (int button : {VK_LBUTTON, VK_RBUTTON, VK_MBUTTON}) clicked |= (GetAsyncKeyState(button) & 0x8001) != 0;
+    const auto d = capture.handle(k.vkCode, down, k.time, clicked);
+    if (d.action == Action::Toggle) PostMessageW(window, WmToggled, capture.suspended(), 0);
+    if (d.action == Action::LocalLock) PostMessageW(window, WmReleaseAll, 0, 0);
     switch (d.verdict) {
     case Verdict::Pass: return CallNextHookEx(nullptr, code, wp, lp);
     case Verdict::Swallow: return 1;
-    case Verdict::Toggle: PostMessageW(window, WmToggled, capture.suspended(), 0); return 1;
     case Verdict::Capture: break;
     }
     PostMessageW(window, WmKey, MAKEWPARAM(k.vkCode, k.scanCode & 0xFF),
@@ -158,7 +165,7 @@ void updateTitle() {
 void post(const std::wstring &json) { if (webview) webview->PostWebMessageAsJson(json.c_str()); }
 
 void updateCapture() {
-    const bool want = active && stageFocused && probeFile.empty();
+    const bool want = active && !sessionLocked && stageFocused && probeFile.empty();
     if (want == capturing) return;
     capturing = want;
     hookWanted = want;
@@ -417,6 +424,15 @@ LRESULT CALLBACK windowProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         post(L"{\"t\":\"release\"}");
         updateTitle();
         return 0;
+    case WmReleaseAll:
+        post(L"{\"t\":\"release\"}");
+        return 0;
+    case WM_WTSSESSION_CHANGE:
+        if (w == WTS_SESSION_LOCK || w == WTS_SESSION_UNLOCK) {
+            sessionLocked = w == WTS_SESSION_LOCK;
+            updateCapture();
+        }
+        return 0;
     case WM_SIZE:
         if (controller) controller->put_IsVisible(w != SIZE_MINIMIZED);
         fitWebView();
@@ -437,6 +453,7 @@ LRESULT CALLBACK windowProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         return 0;
     case WM_DESTROY:
         hookWanted = false;
+        WTSUnRegisterSessionNotification(h);
         if (controller) controller->Close();
         webview.reset(); controller.reset(); environment.reset();
         PostQuitMessage(0);
@@ -476,6 +493,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     window = CreateWindowExW(0, kClass, L"PeerSeat Viewer", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 1280, 800,
                              nullptr, nullptr, instance, nullptr);
     if (!window) return 1;
+    WTSRegisterSessionNotification(window, NOTIFY_FOR_THIS_SESSION);
     AppendMenuW(GetSystemMenu(window, FALSE), MF_SEPARATOR, 0, nullptr);
     AppendMenuW(GetSystemMenu(window, FALSE), MF_STRING, CmdInfo, tr(L"Viewer information", L"뷰어 정보"));
 

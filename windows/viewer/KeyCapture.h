@@ -11,14 +11,16 @@ enum Mod : unsigned { ModShift = 1, ModCtrl = 2, ModAlt = 4, ModMeta = 8 };
 
 namespace vk {
 constexpr unsigned Tab = 0x09, Hangul = 0x15, Hanja = 0x19, Escape = 0x1B, Space = 0x20, Snapshot = 0x2C,
-                   Z = 0x5A, LWin = 0x5B, RWin = 0x5C, F4 = 0x73, NumLock = 0x90, Pause = 0x13,
+                   L = 0x4C, LWin = 0x5B, RWin = 0x5C, F4 = 0x73, NumLock = 0x90, Pause = 0x13,
                    LShift = 0xA0, RShift = 0xA1, LCtrl = 0xA2, RCtrl = 0xA3, LAlt = 0xA4, RAlt = 0xA5;
 }
 
-enum class Verdict { Pass, Capture, Swallow, Toggle };
+enum class Verdict { Pass, Capture, Swallow };
+enum class Action { None, Toggle, LocalLock };
 
 struct KeyDecision {
     Verdict verdict = Verdict::Pass;
+    Action action = Action::None;
     unsigned mods = 0; // state after this event, like KeyboardEvent
     bool repeat = false;
 };
@@ -29,15 +31,36 @@ public:
     void reset(bool lshift = false, bool rshift = false, bool lctrl = false, bool rctrl = false,
                bool lalt = false, bool ralt = false) {
         for (auto &k : held_) k = Free;
+        armed_ = false;
         side_[0] = lshift; side_[1] = rshift; side_[2] = lctrl;
         side_[3] = rctrl;  side_[4] = lalt;   side_[5] = ralt;
     }
     bool suspended() const { return suspended_; }
 
-    KeyDecision handle(unsigned key, bool down) {
+    // clicked: a mouse button went down since the previous key event.
+    KeyDecision handle(unsigned key, bool down, uint32_t timeMs = 0, bool clicked = false) {
         KeyDecision d;
         if (key > 255) return d;
-        if (key >= vk::LShift && key <= vk::RAlt) side_[key - vk::LShift] = down;
+        const bool side = key >= vk::LShift && key <= vk::RAlt;
+        const bool sideWas = side && side_[key - vk::LShift];
+        if (side) side_[key - vk::LShift] = down;
+
+        // Tapping Ctrl+Alt with nothing else switches capture. It counts on release, so Ctrl+Alt+Del,
+        // Ctrl+Alt+arrow or Ctrl+Alt+click do not switch it. Right Alt is left out: it is AltGr or Hangul.
+        const bool chordKey = key == vk::LCtrl || key == vk::RCtrl || key == vk::LAlt;
+        if (clicked || !chordKey) armed_ = false;
+        if (chordKey && down && !sideWas) {
+            armed_ = mods() == (ModCtrl | ModAlt) && side_[4] && !side_[5] && !clicked;
+            armedAt_ = timeMs;
+        } else if (chordKey && !down && armed_) {
+            armed_ = false;
+            if (timeMs - armedAt_ <= kTapMs) {
+                d.action = Action::Toggle;
+                suspended_ = !suspended_;
+                // Keys held across the switch were already released remotely; hide their key-up too.
+                for (auto &k : held_) if (k == Captured) k = Swallowed;
+            }
+        }
         const auto was = held_[key];
         if (!down) {
             held_[key] = Free;
@@ -48,13 +71,13 @@ public:
         d.repeat = was != Free;
         d.mods = mods();
         const bool ctrl = d.mods & ModCtrl, alt = d.mods & ModAlt;
-        if (key == vk::Z && ctrl && alt && (d.mods & ModShift)) {
+        if (key == vk::L && (d.mods & ModMeta)) {
+            // Windows locks this PC on Win+L before any hook can stop it. Let go of everything, so no
+            // key is still captured at the sign-in screen or after unlocking.
+            for (auto &k : held_) k = Free;
             held_[key] = Swallowed;
-            if (d.repeat) { d.verdict = Verdict::Swallow; return d; }
-            suspended_ = !suspended_;
-            // Keys held across the switch were already released remotely; hide their key-up too.
-            for (auto &k : held_) if (k == Captured) k = Swallowed;
-            d.verdict = Verdict::Toggle;
+            d.verdict = Verdict::Swallow;
+            d.action = Action::LocalLock;
             return d;
         }
         if (was == Swallowed) { d.verdict = Verdict::Swallow; return d; }
@@ -71,6 +94,7 @@ public:
     }
 
 private:
+    static constexpr uint32_t kTapMs = 800;
     enum State : uint8_t { Free, Captured, Swallowed };
     unsigned mods() const {
         return ((side_[0] || side_[1]) ? ModShift : 0u) | ((side_[2] || side_[3]) ? ModCtrl : 0u) |
@@ -79,7 +103,8 @@ private:
     }
     State held_[256]{};
     bool side_[6]{};
-    bool suspended_ = false;
+    bool suspended_ = false, armed_ = false;
+    uint32_t armedAt_ = 0;
 };
 
 // KeyboardEvent.code for a key from the low-level hook, or nullptr if it has none.

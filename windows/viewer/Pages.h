@@ -58,14 +58,14 @@ inline constexpr char kStartPage[] = R"HTML(<!doctype html><meta charset="utf-8"
 </style>
 <h1 id="title">Connect to a device</h1>
 <form><input id="address" autofocus spellcheck="false" placeholder="my-pc.example.ts.net"><button id="go">Connect</button></form>
-<p id="error" role="alert"></p><p id="help">Win, Alt+Tab and other system keys go to the remote device. Press Ctrl+Alt+Shift+Z to switch this off or on.</p>
+<p id="error" role="alert"></p><p id="help">Win, Alt+Tab and other system keys go to the remote device. Press Ctrl+Alt together and let go to switch this off or on. Win+L always locks this PC.</p>
 <script>
   const $ = (id) => document.getElementById(id);
   let invalid = 'Enter a device address such as my-pc.example.ts.net.';
   if (navigator.language.startsWith('ko')) {
     document.documentElement.lang = 'ko';
     $('title').textContent = '기기에 연결'; $('go').textContent = '연결';
-    $('help').textContent = 'Win, Alt+Tab 같은 시스템 키가 원격 기기로 전달됩니다. Ctrl+Alt+Shift+Z를 누르면 이 기능을 끄거나 켤 수 있습니다.';
+    $('help').textContent = 'Win, Alt+Tab 같은 시스템 키가 원격 기기로 전달됩니다. Ctrl+Alt를 함께 눌렀다 떼면 이 기능을 끄거나 켤 수 있습니다. Win+L은 항상 이 PC를 잠급니다.';
     invalid = 'my-pc.example.ts.net 같은 기기 주소를 입력하세요.';
   }
   $('address').value = localStorage.getItem('address') || '';

@@ -62,22 +62,48 @@ int main() {
         CHECK(is(c.handle(vk::Tab, true), Verdict::Capture));
         CHECK(is(c.handle(vk::LWin, false), Verdict::Pass));
     }
-    {   // Ctrl+Alt+Shift+Z hands the keyboard back, and takes it again.
+    {   // Tapping Ctrl+Alt hands the keyboard back, and takes it again.
         KeyCapture c;
-        c.handle(vk::LCtrl, true); c.handle(vk::LAlt, true); c.handle(vk::LShift, true);
-        CHECK(is(c.handle(vk::Z, true), Verdict::Toggle) && c.suspended());
-        CHECK(is(c.handle(vk::Z, true), Verdict::Swallow) && c.suspended());
-        CHECK(is(c.handle(vk::Z, false), Verdict::Swallow));
-        CHECK(is(c.handle(vk::Tab, true), Verdict::Pass));
+        auto tap = [&](unsigned first, unsigned second, uint32_t held) {
+            c.handle(first, true, 1000);
+            CHECK(c.handle(second, true, 1010).action == Action::None);
+            CHECK(c.handle(second, true, 1020).action == Action::None); // auto-repeat
+            auto d = c.handle(first, false, 1010 + held);
+            CHECK(is(d, Verdict::Pass));
+            CHECK(c.handle(second, false, 1020 + held).action == Action::None);
+            return d.action == Action::Toggle;
+        };
+        CHECK(tap(vk::LCtrl, vk::LAlt, 100) && c.suspended());
         CHECK(is(c.handle(vk::LWin, true), Verdict::Pass));
         CHECK(is(c.handle(vk::LWin, false), Verdict::Pass));
-        CHECK(is(c.handle(vk::Z, true), Verdict::Toggle) && !c.suspended());
-        c.handle(vk::Z, false);
+        CHECK(is(c.handle(vk::Tab, true), Verdict::Pass));
+        CHECK(tap(vk::LAlt, vk::RCtrl, 100) && !c.suspended());
+        CHECK(!tap(vk::LCtrl, vk::LAlt, 3000)); // held, not tapped
+        CHECK(!tap(vk::LCtrl, vk::RAlt, 100));  // AltGr
         CHECK(is(c.handle(vk::LWin, true), Verdict::Capture));
-        // Switching while Win is down must not leak its key-up, which would open the Start menu.
-        CHECK(is(c.handle(vk::Z, true), Verdict::Toggle));
-        CHECK(is(c.handle(vk::LWin, true), Verdict::Swallow));
-        CHECK(is(c.handle(vk::LWin, false), Verdict::Swallow));
+        CHECK(!c.suspended());
+    }
+    {   // Real Ctrl+Alt shortcuts do not switch.
+        for (unsigned other : {unsigned(0x2E), unsigned(0x25), D, vk::LShift, vk::Tab, vk::LWin}) {
+            KeyCapture c;
+            c.handle(vk::LCtrl, true); c.handle(vk::LAlt, true);
+            c.handle(other, true); c.handle(other, false);
+            CHECK(c.handle(vk::LAlt, false).action == Action::None);
+            CHECK(c.handle(vk::LCtrl, false).action == Action::None && !c.suspended());
+        }
+        KeyCapture c;
+        c.handle(vk::LCtrl, true); c.handle(vk::LAlt, true);
+        CHECK(c.handle(vk::LAlt, false, 100, true).action == Action::None); // clicked meanwhile
+    }
+    {   // Win+L locks this PC whatever we do: nothing may stay captured afterwards.
+        KeyCapture c;
+        c.handle(vk::LWin, true);
+        auto d = c.handle(vk::L, true);
+        CHECK(is(d, Verdict::Swallow) && d.action == Action::LocalLock);
+        CHECK(is(c.handle(D, true), Verdict::Pass)); // typing the password, releases not seen
+        CHECK(is(c.handle(vk::LWin, false), Verdict::Pass));
+        CHECK(is(c.handle(vk::L, false), Verdict::Swallow));
+        CHECK(is(c.handle(vk::L, true), Verdict::Pass));
     }
     {
         auto eq = [](const char *a, const char *b) { return a && !std::strcmp(a, b); };

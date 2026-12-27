@@ -198,7 +198,7 @@ if(PEERSEAT_WEBVIEW2_DIR)
   target_compile_definitions(PeerSeat.Viewer PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE _WIN32_WINNT=0x0A00)
   target_include_directories(PeerSeat.Viewer SYSTEM PRIVATE "${PEERSEAT_WEBVIEW2_DIR}/build/native/include")
   target_link_libraries(PeerSeat.Viewer PRIVATE
-    "${PEERSEAT_WEBVIEW2_DIR}/build/native/x64/WebView2LoaderStatic.lib" advapi32 ole32 shell32 shlwapi user32 version)
+    "${PEERSEAT_WEBVIEW2_DIR}/build/native/x64/WebView2LoaderStatic.lib" advapi32 ole32 shell32 shlwapi user32 version wtsapi32)
 endif()
 
 add_custom_target(sync_web ALL
