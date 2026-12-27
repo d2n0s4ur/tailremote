@@ -99,6 +99,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         let resources = Bundle.main.resourceURL!.appendingPathComponent("Web")
         let transfer = host.transfer
+        let passwords = PasswordStore(url: PasswordStore.defaultURL)
+        host.passwords = passwords
         server = HostHTTPServer(
             webRoot: resources,
             port: serverPort,
@@ -123,7 +125,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     return (entry.url, entry.name)
                 }
             },
-            localKeyURL: localKeyURL
+            localKeyURL: localKeyURL,
+            passwords: passwords
         )
         host.onDirectConfigChanged = { [server] config, done in
             guard let server else { done(nil); return }

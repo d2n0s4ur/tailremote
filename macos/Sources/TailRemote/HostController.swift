@@ -28,6 +28,7 @@ final class HostController {
     var peersDiscoverer: (@Sendable ([TSAccess.Node], Bool) async throws -> [[String: Any]])?
     var networkError: String?
     var displayError: String?
+    var passwords: PasswordStore?
     var directConfig: DirectNetworkConfig = SettingsStore.loadDirectNetwork()
     private var directListening = false
     var directError: String?
@@ -216,6 +217,14 @@ final class HostController {
         return payload
     }
 
+    /// Changes the password for connections over Tailscale, or removes it, and ends every such connection.
+    func setPassword(_ password: String?) async -> Bool {
+        guard let passwords else { return false }
+        let saved = await PasswordStore.run { password.map(passwords.set) ?? passwords.clear() }
+        if saved { media.endTailnetViewers() }
+        return saved
+    }
+
     func isSameDeviceRequest(_ req: HostRequest) -> Bool {
         if req.local { return true }
         if req.direct { return false }
@@ -265,6 +274,18 @@ final class HostController {
                     updateDirect(enabled: parsed.enabled, port: parsed.port, rotateToken: parsed.rotateToken) { cont.resume(with: $0) }
                 }
                 response = directStatusPayload(includeToken: true)
+            case ("POST", "/api/password"):
+                guard req.local else { throw PlatformError("Local access required.", status: 403) }
+                let body = try JSONObject.decode(req.body)
+                let clear = JSONObject.bool(body, "clear") == true
+                let password = body["password"] as? String
+                guard clear != (password != nil), password.map(PasswordStore.isValid) ?? true else {
+                    return .error("Use a password of at least 8 characters.", status: 400, code: "password-invalid")
+                }
+                guard await setPassword(password) else {
+                    throw PlatformError("Could not save the password.", status: 500)
+                }
+                response = ["passwordSet": !clear]
             case ("POST", "/api/offer"):
                 AppUpdater.shared.checkIfStale()
                 response = try await handleOffer(req)
@@ -295,6 +316,8 @@ final class HostController {
                 throw PlatformError("Unknown endpoint.", status: 404)
             }
             return try .json(response)
+        } catch is PasswordChanged {
+            return .passwordRequired("The password for this device changed.")
         } catch is ReverseControlActive {
             return .error("Another device is already controlling this host.", status: 409, code: "reverse-control")
         } catch let error as PlatformError {

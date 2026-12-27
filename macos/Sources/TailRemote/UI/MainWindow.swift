@@ -236,6 +236,10 @@ final class HubViewController: NSViewController {
 
     private func bindCallbacks() {
         tailscaleCard.onCopyLink = { [weak self] in self?.model.copyURL() }
+        tailscaleCard.onSetPassword = { [weak self] password, done in
+            guard let self else { done(false); return }
+            self.model.setPassword(password, completion: done)
+        }
         tailscaleCard.onCopyErrorForAI = { [weak self] in self?.model.copyTroubleshootingForAI(.tailscale) }
 
         directCard.onToggleEnabled = { [weak self] in self?.model.setDirectEnabled($0) }

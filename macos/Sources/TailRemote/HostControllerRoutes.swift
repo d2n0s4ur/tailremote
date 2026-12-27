@@ -77,6 +77,7 @@ extension HostController {
             let wakeable = wakeablePeersPayload(localLANs: localLANs)
             if !wakeable.isEmpty { status["wakeablePeers"] = wakeable }
         }
+        if req.local, let passwords { status["passwordSet"] = passwords.required }
         if let error = media.lastSessionError { status["lastSessionError"] = error }
         return status
     }
@@ -204,6 +205,10 @@ extension HostController {
                 throw PlatformError("Direct access has expired.", status: 401)
             }
         }
+        let passwordUnchanged = { [passwords] in
+            req.direct || req.local || passwords.map { $0.generation == req.passwordGeneration } ?? true
+        }
+        guard passwordUnchanged() else { throw PasswordChanged() }
         guard !isSameDeviceRequest(req) else {
             throw PlatformError("This is your own Mac. Choose another desktop from the PeerSeat menu.", status: 409)
         }
@@ -238,7 +243,13 @@ extension HostController {
                 ownerClientIP: Self.normalizeClientIP(req.clientIP),
                 switchDirection: parsed.switchDirection, clientID: parsed.clientID, trace: parsed.trace
             )
+            guard passwordUnchanged() else {
+                media.close(sessionID: result.sessionID)
+                throw PasswordChanged()
+            }
             return ["sessionID": result.sessionID, "sdp": result.sdp]
+        } catch let error as PasswordChanged {
+            throw error
         } catch {
             media.lastSessionError = error.localizedDescription
             throw error

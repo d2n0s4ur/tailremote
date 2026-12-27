@@ -52,6 +52,8 @@ enum TailRemoteCLI {
             code = runDisplay(args: rest)
         case "direct":
             code = runDirect(args: rest)
+        case "password":
+            code = runPassword(args: rest)
         case "wake":
             code = runWake(args: rest)
         default:
@@ -79,6 +81,8 @@ enum TailRemoteCLI {
           peerseat direct on [--port N]    Enable Direct Network (LAN / VPN) listener
           peerseat direct off              Disable Direct Network listener
           peerseat direct rotate-token     Generate a new Direct Network access token
+          peerseat password set|clear|status
+                                             Password for devices connecting over Tailscale
           peerseat wake <peer|mac>         Send Wake-on-LAN packet to an offline peer or MAC
           peerseat --help                  Show this help message
 
@@ -339,6 +343,68 @@ enum TailRemoteCLI {
             if enabled, !urls.isEmpty { printSectionC("URLs:", urls) }
             return 0
         }
+    }
+
+    /// Without echo on a terminal; one line from a pipe otherwise. Never taken from the command line, where
+    /// other users could see it.
+    private static func readPassword(_ prompt: String) -> String? {
+        guard isatty(STDIN_FILENO) != 0 else { return readLine(strippingNewline: true) }
+        var saved = termios()
+        guard tcgetattr(STDIN_FILENO, &saved) == 0 else { return nil }
+        // Never leave the terminal without echo.
+        var block = sigset_t(), previous = sigset_t()
+        sigemptyset(&block)
+        sigaddset(&block, SIGINT)
+        sigaddset(&block, SIGTSTP)
+        sigprocmask(SIG_BLOCK, &block, &previous)
+        var quiet = saved
+        quiet.c_lflag &= ~tcflag_t(ECHO)
+        tcsetattr(STDIN_FILENO, TCSAFLUSH, &quiet)
+        fputs(prompt, stderr)
+        let line = readLine(strippingNewline: true)
+        tcsetattr(STDIN_FILENO, TCSAFLUSH, &saved)
+        fputs("\n", stderr)
+        sigprocmask(SIG_SETMASK, &previous, nil)
+        return line
+    }
+
+    @inline(never)
+    private static func runPassword(args: [String]) -> Int32 {
+        let password: String?
+        switch args.count == 1 ? args[0] : "" {
+        case "status":
+            puts(PasswordStore(url: PasswordStore.defaultURL).required ? "Password: set" : "Password: not set")
+            return 0
+        case "clear":
+            password = nil
+        case "set":
+            guard let first = readPassword("New password (at least 8 characters): "), PasswordStore.isValid(first) else {
+                return failC("Use a password of at least 8 characters.")
+            }
+            if isatty(STDIN_FILENO) != 0, readPassword("Repeat password: ") != first {
+                return failC("The passwords do not match.")
+            }
+            password = first
+        default:
+            return failC("Usage: peerseat password set | clear | status")
+        }
+        let payload: [String: Any] = password.map { ["password": $0] } ?? ["clear": true]
+        guard let body = try? JSONSerialization.data(withJSONObject: payload) else {
+            return failC("Could not save the password.")
+        }
+        let result = localRequest(method: "POST", path: "/api/password", body: body, timeout: 15)
+        switch result {
+        case .notRunning:
+            let store = PasswordStore(url: PasswordStore.defaultURL)
+            guard password.map(store.set) ?? store.clear() else { return failC("Could not save the password.") }
+        case .response(200, _):
+            break
+        default:
+            return failRequest(result, fallback: "Could not save the password.")
+        }
+        puts(password != nil ? "Password set. Every device must log in again."
+                             : "Password removed. Any device on your tailnet can connect.")
+        return 0
     }
 
     @inline(never)

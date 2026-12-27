@@ -226,6 +226,78 @@ final class PeersAuthTests: XCTestCase {
         XCTAssertEqual(remoteDirectPost.status, 403)
     }
 
+    func testPasswordGuardsTailscaleRequests() async throws {
+        root = FileManager.default.temporaryDirectory.appendingPathComponent("PeerSeat-password-gate-\(UUID())")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try Data("<html><script></script></html>".utf8).write(to: root.appendingPathComponent("index.html"))
+        let passwords = PasswordStore(url: root.appendingPathComponent("access.json"))
+        let host = await MainActor.run { () -> HostController in
+            let controller = HostController()
+            controller.passwords = passwords
+            return controller
+        }
+        let srv = HostHTTPServer(
+            webRoot: root,
+            port: 0,
+            handler: { req in await host.handle(req) },
+            createUpload: { _, _, _, _, _, _ in throw PlatformError("unused", status: 500) },
+            downloadLookup: { _ in nil },
+            tailscaleProxyVerifier: { _, _, _ in true },
+            passwords: passwords
+        )
+        server = srv
+        await srv.setRemoteURL(URL(string: "https://mac.ts.net:7443")!)
+        runTask = Task { try await srv.run() }
+        try await srv.waitUntilListening()
+        let listeningPort = await srv.listeningPort
+        let port = try XCTUnwrap(listeningPort)
+
+        func tailnet(_ method: String, _ path: String, _ body: String = "", cookie: String? = nil) throws -> WireResponse {
+            var headers = ["X-Forwarded-For": "100.64.0.99", "Origin": "https://mac.ts.net:7443"]
+            if let cookie { headers["Cookie"] = "other=1; peerseat_session=\(cookie)" }
+            return try request(path, method: method, hostHeader: "mac.ts.net:7443", headers: headers,
+                               body: Data(body.utf8), on: port)
+        }
+        func change(_ body: String) throws -> Int {
+            try request("/api/password", method: "POST", hostHeader: "127.0.0.1:\(port)",
+                        headers: ["X-PeerSeat-Local": srv.localKey, "Origin": "http://127.0.0.1:\(port)"],
+                        body: Data(body.utf8), on: port).status
+        }
+        func text(_ response: WireResponse) -> String { String(decoding: response.body, as: UTF8.self) }
+
+        XCTAssertEqual(try tailnet("POST", "/api/password", #"{"password":"correct horse"}"#).status, 403)
+        XCTAssertEqual(try change(#"{"password":"short"}"#), 400)
+        XCTAssertEqual(try change("{}"), 400)
+        XCTAssertEqual(try tailnet("GET", "/api/peers").status, 200)
+        XCTAssertEqual(try change(#"{"password":"correct horse"}"#), 200)
+
+        let closed = try tailnet("GET", "/api/peers")
+        XCTAssertEqual(closed.status, 401)
+        XCTAssertTrue(text(closed).contains("password-required"))
+        for path in ["/api/offer", "/api/clipboard", "/api/files/upload"] {
+            XCTAssertEqual(try tailnet("POST", path, "{}").status, 401, path)
+        }
+        XCTAssertEqual(try tailnet("GET", "/api/files/download?token=x").status, 401)
+        XCTAssertEqual(try tailnet("GET", "/api/device").status, 200)
+        XCTAssertFalse(text(try tailnet("GET", "/")).contains("__trInitialStatus"))
+
+        let wrong = try tailnet("POST", "/api/login", #"{"password":"wrong horse"}"#)
+        XCTAssertEqual(wrong.status, 401)
+        XCTAssertTrue(text(wrong).contains("password-wrong"))
+        let login = try tailnet("POST", "/api/login", #"{"password":"correct horse","remember":true}"#)
+        XCTAssertEqual(login.status, 200)
+        let header = try XCTUnwrap(login.headers["set-cookie"])
+        XCTAssertTrue(header.hasSuffix("; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=2592000"))
+        let cookie = String(header.dropFirst("peerseat_session=".count).prefix(64))
+        XCTAssertEqual(try tailnet("GET", "/api/peers", cookie: cookie).status, 200)
+        XCTAssertTrue(text(try tailnet("GET", "/", cookie: cookie)).contains("__trInitialStatus"))
+
+        XCTAssertEqual(try change(#"{"password":"another horse"}"#), 200)
+        XCTAssertEqual(try tailnet("GET", "/api/peers", cookie: cookie).status, 401)
+        XCTAssertEqual(try change(#"{"clear":true}"#), 200)
+        XCTAssertEqual(try tailnet("GET", "/api/peers").status, 200)
+    }
+
     func testConcurrentDiscoveryPreservesEachCallersRecentPeersAndNodes() async throws {
         root = FileManager.default.temporaryDirectory.appendingPathComponent("PeerSeat-peer-discovery-\(UUID())")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

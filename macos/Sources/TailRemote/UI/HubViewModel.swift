@@ -36,6 +36,7 @@ struct HubState: Equatable {
     let aiCopiedTarget: AICopyTarget?
     let updaterState: AppUpdater.State
     let appVersion: String
+    var passwordSet = false
 
     static func activeDirectIP(
         enabled: Bool,
@@ -153,6 +154,9 @@ final class HubViewModel {
     }
     var copied = false {
         didSet { if copied != oldValue { notifyChange() } }
+    }
+    var passwordSet = false {
+        didSet { if passwordSet != oldValue { notifyChange() } }
     }
     var directEnabled = false {
         didSet { if directEnabled != oldValue { notifyChange() } }
@@ -273,7 +277,8 @@ final class HubViewModel {
             shareTab: shareTab,
             aiCopiedTarget: aiCopiedTarget,
             updaterState: updater.state,
-            appVersion: updater.currentVersion
+            appVersion: updater.currentVersion,
+            passwordSet: passwordSet
         )
     }
 
@@ -301,6 +306,7 @@ final class HubViewModel {
             remoteURL = host.access?.url.absoluteString
             networkError = host.networkError
             displayError = host.displayError
+            passwordSet = host.passwords?.required ?? false
             if let status {
                 screenRecording = status.screenRecording
                 accessibility = status.accessibility
@@ -503,6 +509,15 @@ final class HubViewModel {
             case .success: completion(nil)
             case .failure(let error): completion(error.localizedDescription)
             }
+        }
+    }
+
+    /// Nil removes the password.
+    func setPassword(_ password: String?, completion: @escaping @MainActor (Bool) -> Void) {
+        Task { @MainActor [weak self, host] in
+            let saved = await host.setPassword(password)
+            self?.refreshLocal()
+            completion(saved)
         }
     }
 

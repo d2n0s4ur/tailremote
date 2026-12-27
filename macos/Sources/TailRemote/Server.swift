@@ -13,6 +13,8 @@ struct HostRequest: Sendable {
     let clientIP: String?
     let hostHeader: String?
     let query: [String: String]
+    /// The password generation this request was let in under; an offer fails if it changed since.
+    let passwordGeneration: UInt64
 
     init(
         method: String,
@@ -23,7 +25,8 @@ struct HostRequest: Sendable {
         directToken: String?,
         clientIP: String?,
         hostHeader: String?,
-        query: [String: String] = [:]
+        query: [String: String] = [:],
+        passwordGeneration: UInt64 = 0
     ) {
         self.method = method
         self.path = path
@@ -34,6 +37,7 @@ struct HostRequest: Sendable {
         self.clientIP = clientIP
         self.hostHeader = hostHeader
         self.query = query
+        self.passwordGeneration = passwordGeneration
     }
 }
 
@@ -102,6 +106,7 @@ actor HostHTTPServer {
     private let downloadLookup: DownloadLookup
     private let appleTouchIconProvider: (@Sendable () -> Data?)?
     private let tailscaleProxyVerifier: TailscaleProxyVerifier
+    private let passwords: PasswordStore?
     nonisolated let localKey: String
     private let localKeyURL: URL?
     private var persistedLocalKey = false
@@ -158,7 +163,8 @@ actor HostHTTPServer {
             TailscaleProxyPeer.isTrustedLoopbackProxy(clientIP: $0, clientPort: $1, serverPort: $2)
         },
         localKey: String = LocalKeyStore.generateKey(),
-        localKeyURL: URL? = nil
+        localKeyURL: URL? = nil,
+        passwords: PasswordStore? = nil
     ) {
         self.pacer = pacer
         self.listener = TailHTTPServer(host: "127.0.0.1", port: port, pacer: pacer)
@@ -170,6 +176,7 @@ actor HostHTTPServer {
         self.tailscaleProxyVerifier = tailscaleProxyVerifier
         self.localKey = localKey
         self.localKeyURL = localKeyURL
+        self.passwords = passwords
     }
 
     func setRemoteURL(_ url: URL?) {
@@ -348,7 +355,23 @@ actor HostHTTPServer {
 
         let clientIP = headers["x-forwarded-for"]?.split(separator: ",").last?
             .trimmingCharacters(in: .whitespaces)
-        return await response(to: request, local: local, direct: false, origin: origin, clientIP: clientIP, hostHeader: host)
+        // Read before the login is checked, so a password change from here on makes an offer fail.
+        let generation = passwords?.generation ?? 0
+        var loggedIn = true
+        if !local, let passwords {
+            if passwords.required, request.method == "POST", request.path == "/api/login" {
+                guard originMatches(headers["origin"], expected: origin) else {
+                    return .error("Open this action from PeerSeat.", status: 403)
+                }
+                return await passwords.handleLogin(request, ip: clientIP ?? "")
+            }
+            loggedIn = passwords.isLoggedIn(request)
+            if !loggedIn && !PasswordStore.isAllowedWithoutLogin(request) {
+                return .passwordRequired()
+            }
+        }
+        return await response(to: request, local: local, direct: false, origin: origin, clientIP: clientIP, hostHeader: host,
+                              inlineStatus: loggedIn, passwordGeneration: generation)
     }
 
     func originMatches(_ actual: String?, expected: String) -> Bool {
@@ -491,7 +514,7 @@ actor HostHTTPServer {
         return inlined.data(using: .utf8)!
     }
 
-    func response(to request: HTTPRequest, local: Bool, direct: Bool, origin: String, clientIP: String?, hostHeader: String?, inlineStatus: Bool = true) async -> HostResponse {
+    func response(to request: HTTPRequest, local: Bool, direct: Bool, origin: String, clientIP: String?, hostHeader: String?, inlineStatus: Bool = true, passwordGeneration: UInt64 = 0) async -> HostResponse {
         if request.path == "/api/files/upload" && request.method == "POST" {
             guard originMatches(request.headers["origin"], expected: origin) else {
                 return .error("Open this action from PeerSeat.", status: 403)
@@ -518,7 +541,8 @@ actor HostHTTPServer {
                     directToken: token,
                     clientIP: clientIP,
                     hostHeader: hostHeader,
-                    query: request.query
+                    query: request.query,
+                    passwordGeneration: passwordGeneration
                 )
                 return try await handler(input)
             } catch HTTPBodyError.payloadTooLarge {
