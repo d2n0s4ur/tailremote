@@ -6,7 +6,7 @@ namespace panel_ui {
 namespace {
 
 std::vector<int> visibleInteractiveIds() {
-    std::vector<int> ids{TabTailscale, TabDirect, WinMinBtn, WinCloseBtn, Copy, TsOpenConsole, TsGetTailscale,
+    std::vector<int> ids{TabTailscale, TabDirect, WinMinBtn, WinCloseBtn, Copy, TsPassword, TsOpenConsole, TsGetTailscale,
                          TsCopyAiBtn, DirPortPill, DirToggle, DirCopyAiBtn, DirAddrCombo, DirCopyBtn, DirResetBtn};
     for (int id = FirstPeer; id < int(controls.size()); ++id) ids.push_back(id);
     ids.insert(ids.end(), {FooterVersion, RemoteUnlock, Login});
@@ -32,6 +32,7 @@ std::wstring automationIdFor(int id) {
     case TabTailscale:  return L"TabTailscale";
     case TabDirect:     return L"TabDirect";
     case Copy:          return L"Copy";
+    case TsPassword:    return L"TsPassword";
     case TsOpenConsole: return L"TsOpenConsole";
     case TsGetTailscale: return L"TsGetTailscale";
     case TsCopyAiBtn:   return L"TsCopyAiBtn";

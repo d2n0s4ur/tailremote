@@ -290,6 +290,12 @@ void layout() {
     putScrollable(Copy, 36, cardTop + 69, 116, 34);
     putScrollable(QR, width - 36 - 88, cardTop + 16, 88, 88);
     {
+        const float scaleF = float(dpi * textScale) / 9600.0f;
+        const int right = compact() ? width - 36 : width - 36 - 88 - 12;
+        const int want = int(std::ceil(measureTextWidth(controls[TsPassword].text, fmtSemiBold.Get()) / scaleF)) + 42;
+        putScrollable(TsPassword, 160, cardTop + 69, std::clamp(want, 80, std::max(80, right - 160)), 34);
+    }
+    {
         float scaleF = float(dpi * textScale) / 9600.0f;
         for (int id : {TsOpenConsole, TsCopyAiBtn}) {
             int buttonW = std::clamp(
@@ -347,7 +353,7 @@ void layout() {
     put(RemoteUnlock, unlockX, height - 35, unlockW, 24);
     put(Login, loginX, height - 35, loginW, 24);
 
-    for (int id : {RemoteUnlock, DirPortPill, DirResetBtn, FooterVersion}) {
+    for (int id : {RemoteUnlock, TsPassword, DirPortPill, DirResetBtn, FooterVersion}) {
         TOOLINFOW tool{sizeof tool};
         tool.hwnd = window;
         tool.uId = id;
@@ -387,6 +393,7 @@ struct RenderCache {
     std::wstring footerTooltip;
     bool login = false;
     bool remoteUnlock = false;
+    bool passwordSet = false;
     bool fastPoll = false;
     size_t peerCount = 0;
     bool tsAiCopied = false;
@@ -418,7 +425,8 @@ void render(bool forceLayout) {
     bool needLayout = forceLayout || !c.initialized;
     bool needHeaderRedraw = false;
 
-    if (!c.initialized || c.language != model.language) {
+    const bool langChanged = !c.initialized || c.language != model.language;
+    if (langChanged) {
         c.language = model.language;
         appliedLanguage = model.language;
         fonts();
@@ -497,6 +505,16 @@ void render(bool forceLayout) {
     showIfChanged(HostLabel, showTs);
     showIfChanged(HintLabel, showTs);
     showIfChanged(Copy, showTs && !model.url.empty());
+    set(TsPassword, T(model.passwordSet ? tv::i18n::Key::PasswordOnBtn : tv::i18n::Key::PasswordSetBtn));
+    if (!c.initialized || model.passwordSet != c.passwordSet || langChanged) {
+        c.passwordSet = model.passwordSet;
+        updateTooltipText(TsPassword, T(model.passwordSet ? tv::i18n::Key::PasswordChangeHint
+                                                          : tv::i18n::Key::PasswordOffTooltip));
+        invalidateControl(TsPassword);
+        needLayout = true;
+    }
+    showIfChanged(TsPassword, showTs && !model.url.empty());
+    enableIfChanged(TsPassword, model.reachable);
     showIfChanged(QR, showTs && !model.url.empty() && !compact() && qr.has_value());
     enableIfChanged(Copy, !model.url.empty());
     enableIfChanged(QR, !model.url.empty());

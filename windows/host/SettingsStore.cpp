@@ -418,7 +418,7 @@ bool restoreServiceUserAccess() {
     if (dir.empty()) return false;
     if (GetFileAttributesW(dir.c_str()) != INVALID_FILE_ATTRIBUTES) {
         if (!securePathHandle(dir, true, true, &sid)) return false;
-        for (const auto& file : {path, fs::join(dir, L"local.key")}) {
+        for (const auto& file : {path, fs::join(dir, L"local.key"), fs::join(dir, L"access.json")}) {
             if (GetFileAttributesW(file.c_str()) != INVALID_FILE_ATTRIBUTES &&
                 !securePathHandle(file, false, true, &sid)) return false;
         }
@@ -693,6 +693,51 @@ bool verifyLocalKeyAcl(const std::wstring& path, bool checkRead) {
         return false;
     }
     return verifyHandleSecurity(h, authorizedUserSidBytes(), checkRead);
+}
+
+namespace {
+std::wstring accessPath(const std::wstring& pathOverride) {
+    if (!pathOverride.empty()) return pathOverride;
+    const auto settingsPath = resolveSettingsPath();
+    return settingsPath.empty() ? std::wstring{} : fs::join(fs::parentPath(settingsPath), L"access.json");
+}
+bool isMissing(const std::wstring& path) {
+    if (GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES) return false;
+    const DWORD err = GetLastError();
+    return err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND;
+}
+} // namespace
+
+FileState readAccessFile(std::string& out, const std::wstring& pathOverride) {
+    std::lock_guard lock(gSettingsMutex);
+    const auto path = accessPath(pathOverride);
+    if (path.empty()) return FileState::Unreadable;
+    const auto parent = fs::parentPath(path);
+    if (isPathReparsePoint(parent)) return FileState::Unreadable;
+    if (isMissing(path)) return FileState::Missing;
+    if (isPathReparsePoint(path) || (pathOverride.empty() && !ensurePrivateMachineDirAcl(parent, path, true)))
+        return FileState::Unreadable;
+    out = readFileBytes(path);
+    return out.empty() ? FileState::Unreadable : FileState::Ok;
+}
+
+bool writeAccessFile(std::string_view payload, const std::wstring& pathOverride) {
+    std::lock_guard lock(gSettingsMutex);
+    const auto path = accessPath(pathOverride);
+    const auto parent = fs::parentPath(path);
+    if (path.empty() || isPathReparsePoint(parent) || isPathReparsePoint(path)) return false;
+    // The folder's ACL keeps other users out before the file itself is locked down.
+    if (pathOverride.empty() &&
+        (!createPrivateDirectory(parent) || !ensurePrivateMachineDirAcl(parent, path, true))) return false;
+    return writeAtomicNoReparse(path, payload, "password file", nullptr) &&
+           (!pathOverride.empty() || securePathHandle(path, false, true));
+}
+
+bool removeAccessFile(const std::wstring& pathOverride) {
+    std::lock_guard lock(gSettingsMutex);
+    const auto path = accessPath(pathOverride);
+    if (path.empty()) return false;
+    return DeleteFileW(path.c_str()) || isMissing(path);
 }
 
 } // namespace tv::settings

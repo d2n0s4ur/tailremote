@@ -29,7 +29,7 @@ std::string peerIP(const Req& req) {
 std::string directPeerIP(const Req& req) {
     return req.remote_addr.empty() ? "unknown" : req.remote_addr;
 }
-static bool extractDirectCookie(const Req& req, std::string& out) {
+static bool extractCookie(const Req& req, std::string_view name, std::string& out) {
     if (!req.has_header("Cookie")) return false;
     std::string header = req.get_header_value("Cookie");
     size_t pos = 0;
@@ -37,7 +37,7 @@ static bool extractDirectCookie(const Req& req, std::string& out) {
         size_t semi = header.find(';', pos);
         std::string part = trim(header.substr(pos, semi == std::string::npos ? std::string::npos : semi - pos));
         auto eq = part.find('=');
-        if (eq != std::string::npos && part.substr(0, eq) == "tr_direct") {
+        if (eq != std::string::npos && part.substr(0, eq) == name) {
             out = part.substr(eq + 1);
             return true;
         }
@@ -49,14 +49,20 @@ static bool extractDirectCookie(const Req& req, std::string& out) {
 bool isDirectCookieValid(const Req& req, const std::string& token) {
     if (token.empty()) return false;
     std::string val;
-    return extractDirectCookie(req, val) && constantTimeEqual(val, token);
+    return extractCookie(req, "tr_direct", val) && constantTimeEqual(val, token);
+}
+bool isPasswordOk(const Req& req, HostState& state) {
+    if (state.local(req) || !state.access.required()) return true;
+    std::string cookie;
+    return extractCookie(req, Access::kCookie, cookie) && state.access.check(cookie);
 }
 
 namespace {
-void replyAuthError(Res& res, std::string_view msg, int status, int retryAfter = 0) {
+void replyAuthError(Res& res, std::string_view msg, int status, int retryAfter = 0, std::string_view code = {}) {
     if (retryAfter > 0) res.set_header("Retry-After", std::to_string(retryAfter));
     auto doc = MutJsonDoc::object();
     doc.root().set("error", msg).set("authRequired", true);
+    if (!code.empty()) doc.root().set("code", code);
     reply(res, doc, status);
 }
 constexpr size_t kMaxTrackedAuthPeers = 256;
@@ -225,6 +231,72 @@ bool checkBodyLimit(const Req& r, Res& res) {
     return true;
 }
 
+// What a device may ask before logging in: discovery, wake relay, ending its own connection, and logging in.
+bool allowedWithoutPassword(const Req& r) {
+    if (!r.path.starts_with("/api/")) return true;
+    const bool get = r.method == "GET", post = r.method == "POST";
+    return (get && r.path == "/api/device") || ((get || post) && r.path == "/api/control-state") ||
+           (post && (r.path == "/api/wake" || r.path == "/api/login"));
+}
+
+void handleLogin(const Req& r, Res& res, HostState& state) {
+    const auto body = JsonDoc::parse(r.body);
+    std::string password = body.root().str("password");
+    const bool remember = body.root().boolean("remember", false);
+    const auto login = state.access.login(peerIP(r), password, remember);
+    SecureZeroMemory(password.data(), password.size());
+    switch (login.result) {
+    case Access::Result::Ok: {
+        std::string cookie = std::string(Access::kCookie) + "=" + login.token +
+                             "; HttpOnly; Secure; SameSite=Strict; Path=/";
+        if (remember) cookie += "; Max-Age=" + std::to_string(Access::kRememberSec);
+        res.set_header("Set-Cookie", cookie);
+        return reply(res, MutJsonDoc::object());
+    }
+    case Access::Result::Limited:
+        return replyAuthError(res, "Too many wrong passwords. Try again later.", 429, login.retryAfter,
+                              "password-limited");
+    case Access::Result::Error:
+        return replyAuthError(res, "The password on this device must be set again.", 503, 0, "password-error");
+    case Access::Result::Wrong:
+        break;
+    }
+    replyAuthError(res, "Incorrect password.", 401, 0, "password-wrong");
+}
+
+void handlePasswordChange(const Req& r, Res& res, HostState& state) {
+    if (!state.local(r)) return replyError(res, "Local access required.", 403);
+    const auto body = JsonDoc::parse(r.body);
+    const auto root = body.root();
+    const bool clear = root.boolean("clear", false);
+    const bool hasPassword = root["password"].isString();
+    std::string password = root.str("password");
+    if (clear == hasPassword || (hasPassword && !Access::passwordValid(password))) {
+        auto doc = MutJsonDoc::object();
+        doc.root().set("error", "Use a password of at least 8 characters.").set("code", "password-invalid");
+        return reply(res, doc, 400);
+    }
+    const bool ok = clear ? state.access.clear() : state.access.set(password);
+    SecureZeroMemory(password.data(), password.size());
+    if (!ok) return replyError(res, "Could not save the password.", 500);
+    // Ends every connection made over Tailscale; Direct Network ones have their own passcode.
+    std::vector<std::shared_ptr<Session>> closed;
+    {
+        std::lock_guard lock(state.mutex);
+        for (auto it = state.sessions.begin(); it != state.sessions.end();) {
+            if (it->second.direct) {
+                ++it;
+                continue;
+            }
+            closed.push_back(std::move(it->second.session));
+            it = state.sessions.erase(it);
+        }
+    }
+    auto doc = MutJsonDoc::object();
+    doc.root().set("passwordSet", !clear);
+    reply(res, doc);
+}
+
 enum class DirectAuthResult { Wrong, Ok, RateLimited };
 
 DirectAuthResult attemptDirectTokenAuth(std::mutex& mutex, const DirectConfig& directCfg,
@@ -277,8 +349,14 @@ void registerTailnetAuth(http::Server& server, HostState& state) {
         if (!checkBodyLimit(r, res)) {
             return http::Server::HandlerResponse::Handled;
         }
+        if (!allowedWithoutPassword(r) && !isPasswordOk(r, state)) {
+            replyAuthError(res, "Password required.", 401, 0, "password-required");
+            return http::Server::HandlerResponse::Handled;
+        }
         return http::Server::HandlerResponse::Unhandled;
     });
+    server.Post("/api/login", [&state](const Req& r, Res& res) { handleLogin(r, res, state); });
+    server.Post("/api/password", [&state](const Req& r, Res& res) { handlePasswordChange(r, res, state); });
 }
 
 void registerDirectAuth(http::Server& srv, HostState& state) {
@@ -378,7 +456,7 @@ void registerDirectAuth(http::Server& srv, HostState& state) {
 
         bool cookieAuth = false;
         std::string cookieVal;
-        if (extractDirectCookie(r, cookieVal)) {
+        if (extractCookie(r, "tr_direct", cookieVal)) {
             const auto now = Clock::now();
             int retryAfter = 0;
             bool invalidCookie = false;

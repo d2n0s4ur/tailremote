@@ -350,6 +350,9 @@ LRESULT handlePanelAppMessage(HWND w, UINT msg, WPARAM a, LPARAM b) {
         refresh();
         return 0;
     }
+    case passwordDone:
+        if (window && IsWindow(w)) finishPasswordChange(a != 0);
+        return 0;
     case serviceDone: {
         serviceBusy = false;
         if (!window || !IsWindow(w))

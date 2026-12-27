@@ -30,4 +30,10 @@ void removeLocalKey(std::string_view expectedKey = {}, const std::wstring& pathO
 bool refreshLocalKeyAcl(const std::wstring& pathOverride = {}, bool onlyIfUserChanged = false);
 bool verifyLocalKeyAcl(const std::wstring& path, bool checkRead = true);
 
+// access.json next to settings.json: the hashed connection password (see Access.h).
+enum class FileState { Missing, Ok, Unreadable };
+FileState readAccessFile(std::string& out, const std::wstring& pathOverride = {});
+bool writeAccessFile(std::string_view payload, const std::wstring& pathOverride = {});
+bool removeAccessFile(const std::wstring& pathOverride = {});
+
 } // namespace tv::settings

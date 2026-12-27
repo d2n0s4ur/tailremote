@@ -32,6 +32,7 @@ struct Snapshot {
     std::wstring name, networkError, url;
     int displays = 0, connections = 0;
     bool reachable = false, login = false, remoteUnlock = false, writeFailed = false;
+    bool passwordSet = false;
     bool directEnabled = false;
     int directPort = 7444;
     std::wstring directError;
@@ -146,6 +147,7 @@ inline Snapshot fetch(std::optional<bool> setting) {
         if (!pid.empty()) s.controllingPeerIds.push_back(std::move(pid));
     });
     s.login = status.boolean("launchAtLogin", false);
+    s.passwordSet = status.boolean("passwordSet", false);
     s.remoteUnlock = status.boolean("remoteUnlock", s.remoteUnlock);
     if (auto d = status["direct"]; d.isObject()) {
         s.directEnabled = d.boolean("enabled", false);
@@ -182,6 +184,15 @@ inline std::optional<std::wstring> updateDirect(const std::string &payload) {
     if (!request(conn, L"/api/direct", payload, &err))
         return wide(err.empty() ? "host request failed" : err);
     return std::nullopt;
+}
+// An empty password removes the current one.
+inline bool changePassword(const std::string &password) {
+    auto conn = tv::http::connectDirect(L"127.0.0.1", apiPort(), 2000, 2000, 2000, 10000);
+    if (!conn) return false;
+    auto body = tv::MutJsonDoc::object();
+    if (password.empty()) body.root().set("clear", true);
+    else body.root().set("password", password);
+    return static_cast<bool>(request(conn, L"/api/password", body.dump()));
 }
 inline std::optional<tv::JsonDoc> fetchHostUpdateState() {
     auto conn = tv::http::connectDirect(L"127.0.0.1", apiPort(), 1500, 1500, 1500, 3000);

@@ -125,6 +125,7 @@ if(MSVC)
 endif()
 
 add_library(host STATIC
+  host/Access.cpp
   host/DisplayModes.cpp
   host/transfer/DropTargetProbe.cpp
   host/Host.cpp
@@ -310,6 +311,10 @@ if(TAILREMOTE_BUILD_TESTS)
   add_executable(test_privileged_boundaries tests/test_privileged_boundaries.cpp)
   target_link_libraries(test_privileged_boundaries PRIVATE host)
   add_test(NAME test_privileged_boundaries COMMAND test_privileged_boundaries)
+
+  add_executable(test_access tests/test_access.cpp)
+  target_link_libraries(test_access PRIVATE host)
+  add_test(NAME test_access COMMAND test_access)
 
   add_executable(test_peers_auth tests/test_peers_auth.cpp)
   target_link_libraries(test_peers_auth PRIVATE host)

@@ -1,3 +1,4 @@
+#include "Access.h"
 #include "Cli.h"
 #include "CliInternal.h"
 #include "DirectNetwork.h"
@@ -92,6 +93,8 @@ void printHelp() {
         "  peerseat direct on [--port N]    Enable Direct Network (LAN / VPN) listener\n"
         "  peerseat direct off              Disable Direct Network listener\n"
         "  peerseat direct rotate-token     Generate a new Direct Network passcode\n"
+        "  peerseat password set|clear|status\n"
+        "                                     Password for devices connecting over Tailscale\n"
         "  peerseat display add [--width W] [--height H] [--hidpi]\n"
         "                                     Create or resize the virtual display\n"
         "  peerseat display remove          Remove the virtual display\n"
@@ -101,6 +104,69 @@ void printHelp() {
         "Troubleshooting & agent guide: https://github.com/d2n0s4ur/tailremote/blob/main/SKILL.md\n",
         stdout);
     std::fflush(stdout);
+}
+
+std::string takeUtf8Line(std::string line) {
+    if (line.starts_with("\xEF\xBB\xBF")) line.erase(0, 3);
+    if (const auto end = line.find_first_of("\r\n"); end != std::string::npos) line.resize(end);
+    return line;
+}
+
+// Without echo on a console; one line from a pipe or file otherwise. Never taken from the command line,
+// where other programs could see it.
+bool readPassword(const wchar_t* prompt, std::string& out, bool& console) {
+    HANDLE in = GetStdHandle(STD_INPUT_HANDLE);
+    const DWORD type = in && in != INVALID_HANDLE_VALUE ? GetFileType(in) : FILE_TYPE_UNKNOWN;
+    console = type != FILE_TYPE_PIPE && type != FILE_TYPE_DISK;
+    constexpr size_t kLimit = 2 * Access::kMaxPassword;
+    if (!console) {
+        std::string line;
+        char c = 0;
+        DWORD got = 0;
+        while (line.size() <= kLimit && ReadFile(in, &c, 1, &got, nullptr) && got == 1 && c != '\n') line.push_back(c);
+        out = takeUtf8Line(std::move(line));
+        return true;
+    }
+    in = CreateFileW(L"CONIN$", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                     OPEN_EXISTING, 0, nullptr);
+    if (in == INVALID_HANDLE_VALUE) return false;
+    HANDLE screen = CreateFileW(L"CONOUT$", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                                OPEN_EXISTING, 0, nullptr);
+    DWORD mode = 0, written = 0, got = 0;
+    wchar_t text[kLimit + 2]{};
+    // Without processed input Ctrl+C ends the line as a character, which no password may contain, instead of
+    // killing the process with the console's echo still off.
+    CONSOLE_READCONSOLE_CONTROL control{sizeof(control), 0, 1u << 3, 0};
+    const bool ok = GetConsoleMode(in, &mode) && SetConsoleMode(in, ENABLE_LINE_INPUT) &&
+                    WriteConsoleW(screen, prompt, DWORD(wcslen(prompt)), &written, nullptr) &&
+                    ReadConsoleW(in, text, DWORD(kLimit), &got, &control);
+    if (mode) SetConsoleMode(in, mode);
+    WriteConsoleW(screen, L"\r\n", 2, &written, nullptr);
+    if (screen != INVALID_HANDLE_VALUE) CloseHandle(screen);
+    CloseHandle(in);
+    if (ok) out = takeUtf8Line(utf8(std::wstring(text, got)));
+    SecureZeroMemory(text, sizeof(text));
+    return ok;
+}
+
+int applyPassword(const std::string* password) {
+    auto doc = MutJsonDoc::object();
+    if (password) doc.root().set("password", *password);
+    else doc.root().set("clear", true);
+    const auto res = localApi(L"POST", L"/api/password", doc.dump(), 15000);
+    if (res.status == 0 && isHostNotRunningError(res.winHttpError)) {
+        Access access;
+        access.open();
+        if (!(password ? access.set(*password) : access.clear())) return fail("Could not save the password.");
+    } else if (res.status != 200) {
+        const auto parsed = JsonDoc::parse(res.body);
+        const std::string err = parsed.isObject() ? parsed.root().str("error") : "";
+        return fail(err.empty() ? "Could not communicate with PeerSeat host." : err);
+    }
+    std::fputs(password ? "Password set. Every device must log in again.\n"
+                        : "Password removed. Any device on your tailnet can connect.\n", stdout);
+    std::fflush(stdout);
+    return 0;
 }
 
 int runUrl() {
@@ -421,8 +487,28 @@ bool isCliCommand(const std::vector<std::string>& args) {
     if (args.size() < 2) return false;
     const auto& cmd = args[1];
     return cmd == "start" || cmd == "stop" || cmd == "url" || cmd == "status" ||
-           cmd == "update" || cmd == "direct" || cmd == "display" || cmd == "wake" ||
+           cmd == "update" || cmd == "direct" || cmd == "password" || cmd == "display" || cmd == "wake" ||
            cmd == "help" || cmd == "--help" || cmd == "-h";
+}
+
+int cli::runPassword(const std::vector<std::string>& args) {
+    const std::string action = args.size() == 3 ? args[2] : std::string{};
+    if (action == "clear") return applyPassword(nullptr);
+    if (action == "status") {
+        Access access;
+        access.open();
+        std::fputs(access.required() ? "Password: set\n" : "Password: not set\n", stdout);
+        std::fflush(stdout);
+        return 0;
+    }
+    if (action != "set") return fail("Usage: peerseat password set | clear | status");
+    std::string first, second;
+    bool console = false;
+    if (!readPassword(L"New password (at least 8 characters): ", first, console) || !Access::passwordValid(first))
+        return fail("Use a password of at least 8 characters.");
+    if (console && (!readPassword(L"Repeat password: ", second, console) || first != second))
+        return fail("The passwords do not match.");
+    return applyPassword(&first);
 }
 
 int runCli(const std::vector<std::string>& args, bool attachConsole) {
@@ -443,6 +529,7 @@ int runCli(const std::vector<std::string>& args, bool attachConsole) {
     if (cmd == "status") return cli::runStatus();
     if (cmd == "update") return runUpdate();
     if (cmd == "direct") return runDirect(args);
+    if (cmd == "password") return cli::runPassword(args);
     if (cmd == "display") return runDisplay(args);
     if (cmd == "wake") return runWake(args);
     printHelp();

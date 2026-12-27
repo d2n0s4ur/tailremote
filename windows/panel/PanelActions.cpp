@@ -566,6 +566,8 @@ void activate(int id) {
             saveShareTab(shareTab);
             if (portWindow)
                 DestroyWindow(portWindow);
+            if (passwordWindow)
+                DestroyWindow(passwordWindow);
             render();
         }
         return;
@@ -576,6 +578,10 @@ void activate(int id) {
     }
     case DirPortPill: {
         openPortPopover();
+        return;
+    }
+    case TsPassword: {
+        openPasswordPopover();
         return;
     }
     case DirAddrCombo: {

@@ -119,11 +119,69 @@ struct SlowPeer {
     }
 };
 
+int passwordGate(HostState& state, int mainPort, int directPort) {
+    const std::vector<std::pair<std::string, std::string>> remote{{"X-Forwarded-For", "100.64.0.99"},
+                                                                 {"Origin", "https://win.ts.net:7443"}};
+    const std::vector<std::pair<std::string, std::string>> local{{"X-PeerSeat-Local", state.localKey},
+                                                                {"Origin", "http://" + state.localHost}};
+    auto tailnet = [&](const char* method, const char* path, const std::string& body = {},
+                       const std::string& cookie = {}) {
+        auto headers = remote;
+        if (!cookie.empty()) headers.push_back({"Cookie", "other=1; peerseat_session=" + cookie});
+        return rawRequest(mainPort, method, path, "win.ts.net:7443", headers, body);
+    };
+    auto change = [&](const std::string& body) {
+        return rawRequest(mainPort, "POST", "/api/password", state.localHost, local, body);
+    };
+    auto has = [](const std::string& text, const char* part) { return text.find(part) != std::string::npos; };
+
+    CHECK(tailnet("POST", "/api/password", R"({"password":"correct horse"})").status == 403);
+    CHECK(change(R"({"password":"short"})").status == 400 && change("{}").status == 400);
+    CHECK(tailnet("GET", "/api/peers").status == 200);
+    const auto set = change(R"({"password":"correct horse"})");
+    CHECK(set.status == 200 && has(set.body, "\"passwordSet\":true"));
+
+    const auto closed = tailnet("GET", "/api/peers");
+    CHECK(closed.status == 401 && has(closed.body, "password-required") && has(closed.body, "authRequired"));
+    for (const char* path : {"/api/offer", "/api/settings", "/api/clipboard", "/api/files/upload"})
+        CHECK(tailnet("POST", path, "{}").status == 401);
+    // Exempt routes pass the gate; this fixture does not register them.
+    CHECK(tailnet("GET", "/api/device").status == 404 && tailnet("POST", "/api/wake", "{}").status == 404);
+    CHECK(tailnet("POST", "/api/device", "{}").status == 401);
+    CHECK(rawRequest(mainPort, "GET", "/api/peers", state.localHost, local).status == 200);
+    CHECK(rawRequest(directPort, "GET", "/api/peers", "127.0.0.1").status == 403);
+
+    const auto wrong = tailnet("POST", "/api/login", R"({"password":"wrong horse"})");
+    CHECK(wrong.status == 401 && has(wrong.body, "password-wrong") && !has(wrong.headers, "peerseat_session="));
+    const auto ok = tailnet("POST", "/api/login", R"({"password":"correct horse","remember":true})");
+    CHECK(ok.status == 200 && has(ok.headers, "; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=2592000"));
+    const auto at = ok.headers.find("peerseat_session=");
+    CHECK(at != std::string::npos);
+    const auto cookie = ok.headers.substr(at + 17, 64);
+    CHECK(tailnet("GET", "/api/peers", {}, cookie).status == 200);
+    CHECK(tailnet("GET", "/api/peers", {}, std::string(64, 'a')).status == 401);
+
+    for (int i = 0; i < 5; ++i) tailnet("POST", "/api/login", R"({"password":"wrong horse"})");
+    const auto limited = tailnet("POST", "/api/login", R"({"password":"correct horse"})");
+    CHECK(limited.status == 429 && has(limited.headers, "Retry-After: ") && has(limited.body, "password-limited"));
+    CHECK(tailnet("GET", "/api/peers", {}, cookie).status == 200);
+
+    CHECK(change(R"({"password":"another horse"})").status == 200);
+    CHECK(tailnet("GET", "/api/peers", {}, cookie).status == 401);
+    CHECK(change(R"({"clear":true})").status == 200 && tailnet("GET", "/api/peers").status == 200);
+    return 0;
+}
+
 } // namespace
 
 int main() {
+    wchar_t temp[MAX_PATH]{};
+    CHECK(GetTempPathW(MAX_PATH, temp) != 0);
+    const std::wstring accessFile = std::wstring(temp) + L"peerseat-auth-" +
+                                    std::to_wstring(GetCurrentProcessId()) + L".json";
     HostState state;
     state.test = false;
+    state.access.open(accessFile);
     state.peerCache.setTtl(std::chrono::milliseconds(100));
     state.localKey = settings::generateLocalKey();
     state.net.authority = "win.ts.net:7443";
@@ -308,7 +366,11 @@ int main() {
             rc = 1;
             break;
         }
+
+        // 7. Optional password
+        rc = passwordGate(state, mainPort, directPort);
     } while (false);
+    DeleteFileW(accessFile.c_str());
 
     mainSrv.stop();
     directSrv.stop();

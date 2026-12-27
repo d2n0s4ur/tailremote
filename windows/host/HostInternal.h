@@ -1,4 +1,5 @@
 #pragma once
+#include "Access.h"
 #include "DirectNetwork.h"
 #include "rtc/Session.h"
 #include "Tailnet.h"
@@ -46,6 +47,7 @@ struct HostState {
     uint64_t lastSessionErrorAtMs = 0;
     std::string lastVddInstallError;
     AuthFailures authFailures;
+    Access access;
     Rtc rtc;
     Transfer transfer;
     updater::RemoteManager updaterMgr;
@@ -93,6 +95,8 @@ JsonDoc parseBody(const std::string& text);
 std::string peerIP(const Req& req);
 std::string directPeerIP(const Req& req);
 bool isDirectCookieValid(const Req& req, const std::string& token);
+// Whether this request may use the device: from this PC, logged in, or no password is set.
+bool isPasswordOk(const Req& req, HostState& state);
 void registerTailnetAuth(http::Server& server, HostState& state);
 void registerDirectAuth(http::Server& srv, HostState& state);
 void expireAuthFailures(HostState& state);

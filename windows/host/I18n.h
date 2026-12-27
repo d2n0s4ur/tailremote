@@ -126,6 +126,18 @@ enum class Key {
     TimeHourAgoFmt,
     TimeDayAgoFmt,
 
+    // Connection password
+    PasswordSetBtn,
+    PasswordOnBtn,
+    PasswordOffTooltip,
+    PasswordTitle,
+    PasswordHint,
+    PasswordChangeHint,
+    PasswordSaveBtn,
+    PasswordRemoveBtn,
+    PasswordTooShort,
+    PasswordFailed,
+
     // English-only technical errors (non-English tables omit these and fall back to kEn)
     DirectStatusNoInterface,
     DevicesLoadFailed,

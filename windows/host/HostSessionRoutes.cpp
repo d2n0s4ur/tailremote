@@ -137,6 +137,15 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
     srv.Post("/api/offer", [&, isDirect, ownerOf](const Req& r, Res& res){
         if (!test) state.updaterMgr.checkIfStale(resolvedLanguage(), skippedUpdateVersion());
         if (!isDirect && !test && local(r)) return replyError(res, "Open PeerSeat from another tailnet device", 403);
+        // Read before the login is checked, so a password change from here on makes this offer fail.
+        const uint64_t authGen = state.access.generation();
+        auto replyPasswordChanged = [&res] {
+            auto doc = MutJsonDoc::object();
+            doc.root().set("error", "The password for this device changed.")
+                      .set("code", "password-required").set("authRequired", true);
+            reply(res, doc, 401);
+        };
+        if (!isDirect && !isPasswordOk(r, state)) return replyPasswordChanged();
         if (!test) wakeDisplay();
         auto offerDoc = parseBody(r.body);
         if (!offerDoc) return replyError(res, "Invalid JSON body", 400);
@@ -213,6 +222,8 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
             } else if (isDirect && (!directCfg.enabled || !isDirectCookieValid(r, directCfg.token))) {
                 rejectStatus = 401;
                 rejectMsg = "Authentication required.";
+            } else if (!isDirect && state.access.generation() != authGen) {
+                rejectStatus = 401;
             } else {
                 sessions.emplace(key, Active{owner, clientId, hostIPs, isDirect, session});
                 idleSince.reset();
@@ -220,6 +231,7 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
         }
         if (rejectStatus != 0) {
             session.reset();
+            if (!rejectMsg) return replyPasswordChanged();
             return replyError(res, rejectMsg, rejectStatus);
         }
         auto failOffer = [&](const std::string& msg) {
@@ -273,6 +285,10 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
             if (isDirect && (!directCfg.enabled || !isDirectCookieValid(r, directCfg.token))) {
                 sessions.erase(key);
                 return replyError(res, "Authentication required.", 401);
+            }
+            if (!isDirect && state.access.generation() != authGen) {
+                sessions.erase(key);
+                return replyPasswordChanged();
             }
             if (sessions.find(key) == sessions.end()) {
                 return replyError(res, isDirect ? "Authentication required." : "Session closed", isDirect ? 401 : 404);

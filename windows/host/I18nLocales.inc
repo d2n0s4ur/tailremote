@@ -86,7 +86,17 @@ constexpr char kZhHansBlob[] =
     "刚刚\0"
     "{n} 分钟前\0"
     "{n} 小时前\0"
-    "{n} 天前\0";
+    "{n} 天前\0"
+    "设置密码\0"
+    "密码已启用\0"
+    "您 tailnet 中的任何设备都可以无密码连接。\0"
+    "连接密码\0"
+    "用于通过 Tailscale 连接的设备。至少 8 个字符。\0"
+    "更改密码会断开所有设备。至少 8 个字符。\0"
+    "保存\0"
+    "移除\0"
+    "请至少使用 8 个字符。\0"
+    "无法保存密码，请重试。\0";
 
 
 constexpr char kZhHantBlob[] =
@@ -177,7 +187,17 @@ constexpr char kZhHantBlob[] =
     "剛剛\0"
     "{n} 分鐘前\0"
     "{n} 小時前\0"
-    "{n} 天前\0";
+    "{n} 天前\0"
+    "設定密碼\0"
+    "密碼已啟用\0"
+    "您 tailnet 中的任何裝置都可以無密碼連線。\0"
+    "連線密碼\0"
+    "用於透過 Tailscale 連線的裝置。至少 8 個字元。\0"
+    "變更密碼會中斷所有裝置的連線。至少 8 個字元。\0"
+    "儲存\0"
+    "移除\0"
+    "請至少使用 8 個字元。\0"
+    "無法儲存密碼，請再試一次。\0";
 
 
 constexpr char kJaBlob[] =
@@ -268,7 +288,17 @@ constexpr char kJaBlob[] =
     "たった今\0"
     "{n}分前\0"
     "{n}時間前\0"
-    "{n}日前\0";
+    "{n}日前\0"
+    "パスワードを設定\0"
+    "パスワード有効\0"
+    "tailnet 内のどのデバイスもパスワードなしで接続できます。\0"
+    "接続パスワード\0"
+    "Tailscale で接続するデバイス用。8文字以上。\0"
+    "変更すると、すべてのデバイスが切断されます。8文字以上。\0"
+    "保存\0"
+    "削除\0"
+    "8文字以上で入力してください。\0"
+    "パスワードを保存できませんでした。もう一度お試しください。\0";
 
 
 constexpr char kKoBlob[] =
@@ -359,7 +389,17 @@ constexpr char kKoBlob[] =
     "방금 전\0"
     "{n}분 전\0"
     "{n}시간 전\0"
-    "{n}일 전\0";
+    "{n}일 전\0"
+    "비밀번호 설정\0"
+    "비밀번호 켜짐\0"
+    "tailnet에 있는 모든 기기가 비밀번호 없이 연결할 수 있습니다.\0"
+    "연결 비밀번호\0"
+    "Tailscale로 연결하는 기기에 적용됩니다. 8자 이상.\0"
+    "비밀번호를 바꾸면 모든 기기의 연결이 끊깁니다. 8자 이상.\0"
+    "저장\0"
+    "삭제\0"
+    "8자 이상 입력하세요.\0"
+    "비밀번호를 저장하지 못했습니다. 다시 시도하세요.\0";
 
 
 constexpr char kDeBlob[] =
@@ -450,7 +490,17 @@ constexpr char kDeBlob[] =
     "gerade eben\0"
     "vor {n} Min.\0"
     "vor {n} Std.\0"
-    "vor {n} T.\0";
+    "vor {n} T.\0"
+    "Passwort festlegen\0"
+    "Passwort aktiv\0"
+    "Jedes Gerät in deinem Tailnet kann sich ohne Passwort verbinden.\0"
+    "Verbindungspasswort\0"
+    "Für Geräte, die sich über Tailscale verbinden. Mindestens 8 Zeichen.\0"
+    "Ein neues Passwort trennt alle Geräte. Mindestens 8 Zeichen.\0"
+    "Speichern\0"
+    "Entfernen\0"
+    "Mindestens 8 Zeichen verwenden.\0"
+    "Passwort konnte nicht gespeichert werden. Versuche es erneut.\0";
 
 
 constexpr char kFrBlob[] =
@@ -541,7 +591,17 @@ constexpr char kFrBlob[] =
     "à l’instant\0"
     "il y a {n} min\0"
     "il y a {n} h\0"
-    "il y a {n} j\0";
+    "il y a {n} j\0"
+    "Mot de passe…\0"
+    "Mot de passe actif\0"
+    "Tout appareil de votre tailnet peut se connecter sans mot de passe.\0"
+    "Mot de passe de connexion\0"
+    "Pour les appareils connectés via Tailscale. 8 caractères minimum.\0"
+    "Un nouveau mot de passe déconnecte tous les appareils. 8 caractères minimum.\0"
+    "Enregistrer\0"
+    "Supprimer\0"
+    "Utilisez au moins 8 caractères.\0"
+    "Impossible d’enregistrer le mot de passe. Réessayez.\0";
 
 
 constexpr char kEsBlob[] =
@@ -632,7 +692,17 @@ constexpr char kEsBlob[] =
     "ahora mismo\0"
     "hace {n} min\0"
     "hace {n} h\0"
-    "hace {n} d\0";
+    "hace {n} d\0"
+    "Contraseña…\0"
+    "Contraseña activa\0"
+    "Cualquier dispositivo de tu tailnet puede conectarse sin contraseña.\0"
+    "Contraseña de conexión\0"
+    "Para dispositivos que se conectan por Tailscale. Mínimo 8 caracteres.\0"
+    "Una contraseña nueva desconecta todos los dispositivos. Mínimo 8 caracteres.\0"
+    "Guardar\0"
+    "Quitar\0"
+    "Usa al menos 8 caracteres.\0"
+    "No se pudo guardar la contraseña. Inténtalo de nuevo.\0";
 
 
 constexpr char kPtBlob[] =
@@ -723,4 +793,14 @@ constexpr char kPtBlob[] =
     "agora\0"
     "há {n} min\0"
     "há {n} h\0"
-    "há {n} d\0";
+    "há {n} d\0"
+    "Definir senha\0"
+    "Senha ativa\0"
+    "Qualquer dispositivo da sua tailnet pode se conectar sem senha.\0"
+    "Senha de conexão\0"
+    "Para dispositivos que se conectam pelo Tailscale. Mínimo de 8 caracteres.\0"
+    "Uma nova senha desconecta todos os dispositivos. Mínimo de 8 caracteres.\0"
+    "Salvar\0"
+    "Remover\0"
+    "Use pelo menos 8 caracteres.\0"
+    "Não foi possível salvar a senha. Tente novamente.\0";

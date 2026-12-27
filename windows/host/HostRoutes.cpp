@@ -342,6 +342,7 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
         }
         writeUpdateStatus(payload.addObj("update"), updateSnap);
         writeDirectStatus(payload.addObj("direct"), directCfgSnap, directErrSnap, hostLocal);
+        if (hostLocal) payload.set("passwordSet", state.access.required());
         writeLanList(payload.addArr("lan"), localLans);
         if (!cachedPeers.empty()) {
             struct WakeableRow {
@@ -700,7 +701,7 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
         res.set_header("Cache-Control", "public, max-age=86400");
     });
     auto serveIndexHtml = [&, web, isDirect, buildStatusDoc](const Req& r, Res& res) {
-        bool allowInline = !isDirect;
+        bool allowInline = !isDirect && isPasswordOk(r, state);
         if (isDirect) {
             std::string tok;
             { std::lock_guard lock(mutex); tok = directCfg.token; }
