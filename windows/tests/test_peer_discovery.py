@@ -55,7 +55,7 @@ def main():
                         entered.set()
                         if not release.wait(5):
                             status = 500
-                        body = json.dumps({'service': 'peerseat', 'name': 'Relay', 'lan': [{
+                        body = json.dumps({'service': 'tailremote', 'name': 'Relay', 'lan': [{
                             'mac': '02:AA:BB:CC:DD:EE', 'ip': '192.0.2.20',
                             'broadcast': '192.0.2.255', 'subnet': '192.0.2.0/24'}]})
                 else:
