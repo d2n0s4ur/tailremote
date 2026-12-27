@@ -11,6 +11,7 @@ First version of PeerSeat, an unofficial fork of [TailRemote](https://github.com
 - PeerSeat Viewer for Windows: devices opened from the PeerSeat window receive Win, Alt+Tab, and other system shortcuts. Tap Ctrl+Alt to use them on your own PC until you return to the viewer.
 - PeerSeat Viewer for macOS, included in PeerSeat.app: Command+Tab, Command+Space, Mission Control, and other system shortcuts go to the remote device once you allow it under Accessibility. Tap Control+Option to use them on your own Mac until you return to the viewer.
 - New **When connecting** setting under Display: keep the host's resolution, match your screen, or use a fixed size each time you connect.
+- The Windows installer installs over files an earlier PeerSeat left behind instead of refusing the folder.
 - Uninstalling on Windows removes the install folder right away. It used to leave `PeerSeat.exe` behind, and a later restart could delete a newly installed copy.
 - New **Lock remote PC** button under Stream for Windows hosts with Remote Unlock.
 - Optional password for connections over Tailscale. Set it in the PeerSeat window (macOS / Windows) or with `peerseat password set`; devices can stay signed in for 30 days, and changing it disconnects everyone. It is off until you set it.

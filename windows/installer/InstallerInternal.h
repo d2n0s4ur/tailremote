@@ -98,6 +98,18 @@ inline DeferredUninstallCleanup buildDeferredUninstallCleanup(
     return out;
 }
 
+// Everything PeerSeat puts directly into its folder, besides the Web folder.
+inline constexpr const wchar_t *kInstalledFiles[] = {
+    L"PeerSeat.exe", L"PeerSeat.Viewer.exe", L"peerseat.com", L"LICENSE", L"THIRD_PARTY_LICENSES.md",
+    L"Uninstall.exe", L"install-manifest.txt",
+};
+
+inline bool isInstalledName(const std::wstring &name, bool directory) {
+    if (directory) return _wcsicmp(name.c_str(), L"Web") == 0;
+    return std::any_of(std::begin(kInstalledFiles), std::end(kInstalledFiles),
+                       [&](const wchar_t *known) { return _wcsicmp(name.c_str(), known) == 0; });
+}
+
 // Not DETACHED_PROCESS: without a console PowerShell exits with 0 and does nothing.
 constexpr DWORD kCleanupProcessFlags = CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT;
 

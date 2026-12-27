@@ -87,6 +87,35 @@ static bool isRegisteredInstallDir(const std::wstring &candidate) {
     return false;
 }
 
+// Files an installation without install-manifest.txt may have.
+static std::vector<std::wstring> knownInstalledFiles(const std::wstring &targetDir) {
+    std::vector<std::wstring> files(std::begin(kInstalledFiles), std::end(kInstalledFiles));
+    const auto webDir = fs::join(targetDir, L"Web");
+    if (fs::isDirectory(webDir) && !fs::isReparsePoint(webDir)) {
+        fs::forEachRecursive(webDir, [&](const fs::DirEntry &entry) {
+            if (entry.isRegularFile()) files.push_back(fs::join(L"Web", entry.relPath));
+        });
+    }
+    return files;
+}
+
+// What an earlier PeerSeat left behind may be installed over: its own folder in Program Files, or any
+// folder with nothing but PeerSeat's files. Elsewhere other files could be a planted DLL.
+static bool isLeftoverInstallDir(const std::wstring &dir) {
+    if (fs::isReparsePoint(dir)) return false;
+    PWSTR pf = nullptr;
+    std::wstring own;
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_ProgramFiles, 0, nullptr, &pf)) && pf) own = fs::join(pf, L"PeerSeat");
+    CoTaskMemFree(pf);
+    if (!own.empty() && _wcsicmp(normalizeDirPath(dir).c_str(), normalizeDirPath(own).c_str()) == 0) return true;
+    bool only = true;
+    const bool listed = fs::forEachDirEntry(dir, [&](const fs::DirEntry &entry) {
+        only = !entry.isReparsePoint() && isInstalledName(entry.name, entry.isDirectory());
+        return only;
+    });
+    return listed && only;
+}
+
 bool isSafeInstallDir(const std::wstring &dir, std::wstring &errOut) {
     if (dir.empty() || !fs::isAbsolute(dir)) {
         errOut = L"Please choose a valid install folder.";
@@ -103,7 +132,7 @@ bool isSafeInstallDir(const std::wstring &dir, std::wstring &errOut) {
         return false;
     }
     if (fs::isEmptyDir(norm)) return true;
-    if (isRegisteredInstallDir(norm)) return true;
+    if (isRegisteredInstallDir(norm) || isLeftoverInstallDir(norm)) return true;
     errOut = L"Selected folder is not empty. Choose an empty folder or the existing PeerSeat folder.";
     return false;
 }
@@ -428,6 +457,8 @@ bool performInstall(const std::wstring &targetDirStr, bool installService, bool 
     auto manifestPath = fs::join(targetDir, L"install-manifest.txt");
     if (fs::isRegularFile(manifestPath)) {
         previousRelPaths = readManifestLines(manifestPath);
+    } else {
+        previousRelPaths = knownInstalledFiles(targetDir);
     }
 
     std::vector<std::wstring> installedRelPaths;
@@ -642,18 +673,7 @@ bool performUninstall(std::wstring &errOut, uint32_t *codeOut) {
             relFiles = readManifestLines(manifestPath);
         } else {
             // Fallback for legacy installs predating install-manifest.txt
-            relFiles = {
-                L"PeerSeat.exe", L"PeerSeat.Viewer.exe", L"peerseat.com", L"LICENSE", L"THIRD_PARTY_LICENSES.md",
-                L"Uninstall.exe", L"install-manifest.txt",
-            };
-            auto webDir = fs::join(targetDir, L"Web");
-            if (fs::isDirectory(webDir)) {
-                fs::forEachRecursive(webDir, [&](const fs::DirEntry &entry) {
-                    if (entry.isRegularFile()) {
-                        relFiles.push_back(fs::join(L"Web", entry.relPath));
-                    }
-                });
-            }
+            relFiles = knownInstalledFiles(targetDir);
         }
 
         std::vector<std::wstring> candidateDirs;

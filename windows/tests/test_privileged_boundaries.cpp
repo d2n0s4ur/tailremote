@@ -458,6 +458,11 @@ int main() {
 
         CHECK(fs::removeAll(stage));
 
+        // Installing over leftovers: only PeerSeat's own names count.
+        CHECK(installer::isInstalledName(L"peerseat.EXE", false) && installer::isInstalledName(L"Web", true));
+        CHECK(!installer::isInstalledName(L"version.dll", false) && !installer::isInstalledName(L"Web", false));
+        CHECK(!installer::isInstalledName(L"PeerSeat.exe", true));
+
         // Reinstalling cancels our own deletions at restart and nobody else's.
         auto multi = [](std::initializer_list<const wchar_t *> items) {
             std::vector<wchar_t> v;
