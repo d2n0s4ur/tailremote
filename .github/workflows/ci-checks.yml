@@ -21,6 +21,26 @@ on:
       - 'shared/**'
       - '.github/workflows/ci-checks.yml'
       - '.github/workflows/release.yml'
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'web/**'
+      - 'scripts/minify-web.py'
+      - 'scripts/minify_web_assets.py'
+      - 'tests/*.test.mjs'
+      - 'tests/web_smoke.py'
+      - 'tests/e2e/smoke/*'
+      - 'tests/e2e/datachannel-recovery.test.mjs'
+      - 'tests/linux/**'
+      - 'tests/media/**'
+      - 'tests/macos/**'
+      - 'tailrtc/**'
+      - 'linux/**'
+      - 'macos/**'
+      - 'shared/**'
+      - '.github/workflows/ci-checks.yml'
+      - '.github/workflows/release.yml'
   workflow_dispatch:
 
 permissions:
@@ -263,12 +283,15 @@ jobs:
           dpkg-deb --contents "$DEB"
 
   macos-tests:
-    name: macOS HostHTTPServerTests
+    name: macOS Tests & arm64 Build
     needs: changes
     if: >-
       needs.changes.outputs.macos == 'true' &&
       (github.repository != 'LewisOrton/tailremote-dev' || github.event_name == 'workflow_dispatch')
-    runs-on: macos-15
+    # Intel on purpose: arm64 macOS runners are often out of capacity, and a job that gets no machine is
+    # cancelled after 15 minutes (actions/runner-images#15291). The arm64 app is cross-compiled below.
+    runs-on: macos-15-intel
+    timeout-minutes: 45
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -287,3 +310,14 @@ jobs:
 
       - name: Run macOS release contract tests
         run: python3 -m unittest -v tests/macos/test_release_contract.py
+
+      - name: Build the arm64 app
+        env:
+          ARCH: arm64
+        run: |
+          ./tailrtc/scripts/build_mbedtls_min.sh
+          ./macos/build.sh
+          for bin in macos/.build/PeerSeat.app/Contents/MacOS/PeerSeat \
+            "macos/.build/PeerSeat.app/Contents/Helpers/PeerSeat Viewer.app/Contents/MacOS/"*; do
+            lipo -archs "$bin" | grep -qx arm64
+          done
