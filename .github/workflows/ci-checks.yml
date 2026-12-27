@@ -306,12 +306,22 @@ jobs:
         run: ./tailrtc/scripts/build_mbedtls_min.sh
 
       - name: Run macOS tests
-        run: swift test --package-path macos --filter 'HostHTTPServerTests|PeerSeatViewerTests'
+        run: |
+          set -o pipefail
+          LOG="$RUNNER_TEMP/swift-test.log"
+          if ! swift test --package-path macos --filter 'HostHTTPServerTests|PeerSeatViewerTests' 2>&1 | tee "$LOG"; then
+            # Shown on the pull request, so the failing tests are visible without opening the log.
+            { grep -E 'error:|Fatal error|unexpected signal' "$LOG" | sort -u | head -n 60; echo '--- end of log'; tail -n 15 "$LOG"; } |
+              cut -c1-600 | awk '{ gsub(/%/, "%25"); gsub(/\r/, ""); out = out $0 "%0A" } END { print "::error title=macOS tests::" out }'
+            exit 1
+          fi
 
       - name: Run macOS release contract tests
+        if: ${{ !cancelled() }}
         run: python3 -m unittest -v tests/macos/test_release_contract.py
 
       - name: Build the arm64 app
+        if: ${{ !cancelled() }}
         env:
           ARCH: arm64
         run: |
