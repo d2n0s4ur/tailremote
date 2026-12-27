@@ -335,8 +335,13 @@ void configure() {
             args->get_ProcessFailedKind(&kind);
             stageFocused = false;
             updateCapture();
-            if (kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED) sender->Reload();
-            else if (kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED)
+            const bool page = kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED;
+            static ULONGLONG lastCrash = 0;
+            const ULONGLONG now = GetTickCount64();
+            const bool again = lastCrash && now - lastCrash < 60000;
+            if (page) lastCrash = now;
+            if (page && !again) sender->Reload();
+            else if (page || kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED)
                 fail(L"The viewer stopped working. Open this device in your browser instead?",
                      L"뷰어가 멈췄습니다. 대신 브라우저에서 이 기기를 열까요?", targetUrl);
         }).get(), &token);
@@ -367,10 +372,8 @@ void startWebView() {
     data += probeFile.empty() ? L"\\PeerSeat\\Viewer" : L"\\PeerSeat\\ViewerProbe";
     SHCreateDirectoryExW(nullptr, data.c_str(), nullptr);
 
-    // WebView2 can decode HEVC in hardware but, unlike H.264, does not offer it to WebRTC by default.
-    constexpr wchar_t kArgs[] = L"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS";
-    if (!GetEnvironmentVariableW(kArgs, nullptr, 0))
-        SetEnvironmentVariableW(kArgs, L"--enable-features=PlatformHEVCDecoderSupport,WebRtcAllowH265Receive");
+    // Do not force HEVC on with WebRtcAllowH265Receive: it reports 4K120 support, but the page crashes
+    // as soon as a real session starts (Edge 159). Like Edge itself, the viewer then uses H.264.
 
     TaskString version;
     const bool installed = SUCCEEDED(GetAvailableCoreWebView2BrowserVersionString(nullptr, &version.p)) && version.p;
