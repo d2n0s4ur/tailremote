@@ -34,6 +34,31 @@ inline constexpr wchar_t kBridge[] = LR"JS((() => {
   document.addEventListener('pointerdown', (e) => {
     if (e.isTrusted && document.getElementById('stage')?.contains(e.target)) host.postMessage('resume');
   }, true);
+
+  // While system keys stay on this computer, Command/Win or Alt may belong to a local shortcut whose other
+  // key never gets here. Sent alone it would open the remote Start menu, so it waits for that key.
+  let local = false;
+  const waiting = new Map();
+  const hold = (e) => {
+    if (!local || !e.isTrusted) return;
+    if (/^(Meta|Alt)(Left|Right)$/.test(e.code)) {
+      const down = e.type === 'keydown';
+      if (down ? e.repeat && !waiting.has(e.code) : !waiting.delete(e.code)) return; // already sent
+      if (down) waiting.set(e.code, e);
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    } else if (e.type === 'keydown' && waiting.size) {
+      const held = [...waiting.values()];
+      waiting.clear();
+      for (const { key, code, location, shiftKey, ctrlKey, altKey, metaKey } of held) {
+        target()?.dispatchEvent(new KeyboardEvent('keydown', { key, code, location, shiftKey, ctrlKey, altKey, metaKey,
+          bubbles: true, cancelable: true, composed: true }));
+      }
+    }
+  };
+  for (const type of ['keydown', 'keyup']) window.addEventListener(type, hold, true);
+  window.addEventListener('blur', () => waiting.clear());
+
   let notice, noticeTimer;
   const showNotice = (text) => {
     // Inside #viewer, because only its children are visible in full screen.
@@ -53,6 +78,7 @@ inline constexpr wchar_t kBridge[] = LR"JS((() => {
   };
   host.addEventListener('message', ({ data }) => {
     if (data?.t === 'notice') { showNotice(String(data.text)); return; }
+    if (data?.t === 'local') { local = data.on; waiting.clear(); return; }
     if (data?.t === 'release') { window.dispatchEvent(new Event('blur')); return; }
     if (data?.t !== 'key') return;
     const node = target();

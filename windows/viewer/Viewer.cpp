@@ -199,6 +199,7 @@ void introduceKeys() {
 // The hook thread switches capture back on by itself when it starts; this is the visible part.
 bool resumeKeys() {
     if (!std::exchange(suspendedUi, false)) return false;
+    post(L"{\"t\":\"local\",\"on\":false}");
     updateTitle();
     notice(Str::NoticeOn);
     return true;
@@ -504,6 +505,7 @@ LRESULT CALLBACK windowProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         return 0;
     case WmToggled:
         suspendedUi = w != 0;
+        post(suspendedUi ? L"{\"t\":\"local\",\"on\":true}" : L"{\"t\":\"local\",\"on\":false}");
         post(L"{\"t\":\"release\"}");
         notice(suspendedUi ? Str::NoticeOff : Str::NoticeOn);
         updateTitle();

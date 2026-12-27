@@ -33,6 +33,30 @@ enum Pages {
         if (e.isTrusted && document.getElementById('stage')?.contains(e.target)) host.postMessage('resume');
       }, true);
 
+      // While system keys stay on this computer, Command/Win or Alt may belong to a local shortcut whose other
+      // key never gets here. Sent alone it would open the remote Start menu, so it waits for that key.
+      let local = false;
+      const waiting = new Map();
+      const hold = (e) => {
+        if (!local || !e.isTrusted) return;
+        if (/^(Meta|Alt)(Left|Right)$/.test(e.code)) {
+          const down = e.type === 'keydown';
+          if (down ? e.repeat && !waiting.has(e.code) : !waiting.delete(e.code)) return; // already sent
+          if (down) waiting.set(e.code, e);
+          e.preventDefault();
+          e.stopImmediatePropagation();
+        } else if (e.type === 'keydown' && waiting.size) {
+          const held = [...waiting.values()];
+          waiting.clear();
+          for (const { key, code, location, shiftKey, ctrlKey, altKey, metaKey } of held) {
+            target()?.dispatchEvent(new KeyboardEvent('keydown', { key, code, location, shiftKey, ctrlKey, altKey, metaKey,
+              bubbles: true, cancelable: true, composed: true }));
+          }
+        }
+      };
+      for (const type of ['keydown', 'keyup']) window.addEventListener(type, hold, true);
+      window.addEventListener('blur', () => waiting.clear());
+
       // WebKit may call this window a standalone app, for which the page hides its full screen button.
       const matchMedia = window.matchMedia.bind(window);
       window.matchMedia = (query) => matchMedia(String(query).includes('display-mode') ? 'not all' : query);
@@ -64,6 +88,10 @@ enum Pages {
 
       define(window, '__peerseatViewer', { value: (data) => {
         if (data.t === 'notice') return showNotice(data.text);
+        if (data.t === 'local') {
+          local = data.on;
+          return waiting.clear();
+        }
         if (data.t === 'release') return void window.dispatchEvent(new Event('blur'));
         if (data.t === 'fullscreen') {
           full = data.on ? wanted || document.getElementById('viewer') || document.documentElement : null;

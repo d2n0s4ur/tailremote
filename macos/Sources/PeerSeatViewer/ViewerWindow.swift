@@ -115,6 +115,7 @@ final class ViewerWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
     var suspended = false {
         didSet {
             guard suspended != oldValue else { return }
+            post(["t": "local", "on": suspended])
             updateTitle()
             updateMenuOrder()
         }
