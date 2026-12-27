@@ -17,11 +17,9 @@
 
 - **별도의 앱입니다.** 앱 이름, 번들 ID, Windows 서비스, 설정, 패키지가 모두 분리되어 TailRemote와 함께 설치할 수 있습니다. 다만 같은 포트를 쓰므로 동시에 실행할 수는 없습니다.
 - **업데이트를 자동으로 설치하지 않습니다.** 새 버전이 나오면 알려 주고 다운로드 페이지를 엽니다. 스스로 내려받거나 실행하지 않으며, 원격 뷰어에서도 설치를 시작할 수 없습니다.
-- **Windows용 전용 뷰어가 있습니다.** 브라우저로는 보낼 수 없는 Win, Alt+Tab 같은 시스템 단축키를 원격 기기로 전달합니다.
+- **Windows와 macOS용 전용 뷰어가 있습니다.** 브라우저로는 보낼 수 없는 Win, Alt+Tab, Command+Tab 같은 시스템 단축키를 원격 기기로 전달합니다.
 - **연결 비밀번호를 설정할 수 있습니다.** Tailscale 연결에 쓸 비밀번호를 PeerSeat 창이나 `peerseat password set`으로 설정합니다. 선택 사항입니다.
 - **TailRemote 서버에 접속하지 않습니다.** 번역은 호스트가 직접 제공하고, 업데이트는 이 저장소의 GitHub 릴리스에서 확인합니다.
-
-예정: macOS용 전용 뷰어.
 
 > [!WARNING]
 > 처음에는 비밀번호가 설정되어 있지 않습니다. 설정하기 전에는 tailnet에서 7443 포트에 접근할 수 있는 모든 기기가 호스트를 조작할 수 있습니다. [Tailscale grants](https://tailscale.com/kb/1324/grants)로 접근을 제한할 수도 있습니다.
@@ -52,6 +50,15 @@ Windows에서는 PeerSeat 창에서 고른 기기가 PeerSeat Viewer로 열립�
 - **Win+L**은 항상 내 PC를 잠급니다. 원격 PC는 **스트림 → 원격 PC 잠그기**로 잠급니다. 잠근 뒤 다시 로그인할 수 있도록, 그 PC에 원격 잠금 해제가 켜져 있어야 합니다.
 
 뷰어는 Windows 11과 대부분의 Windows 10에 포함된 Microsoft WebView2 Runtime을 사용합니다. 없으면 브라우저로 열지 묻습니다.
+
+### 전용 뷰어 (macOS)
+
+PeerSeat 창이나 메뉴에서 고른 기기는 PeerSeat.app에 포함된 PeerSeat Viewer로 열립니다. 주소를 직접 입력하려면 메뉴 막대에서 **PeerSeat Viewer**를 선택하세요. 뷰어를 실행할 수 없으면 브라우저로 열립니다.
+
+- 시스템 단축키를 보내려면 **시스템 설정 → 개인정보 보호 및 보안 → 손쉬운 사용**에서 **PeerSeat Viewer**를 켜세요. PeerSeat의 권한과는 별개이며, 켜지 않아도 나머지 기능은 쓸 수 있습니다.
+- 그러면 원격 화면을 조작하는 동안 Command+Tab, Command+Space, Command+Q, Control+방향키가 원격 기기로 전달됩니다.
+- **Control+Option**을 함께 눌렀다 떼면 이 키들을 내 Mac에서 쓰고, 다시 누르면 원격 기기로 보냅니다.
+- **Control+Command+Q**(잠금)와 **Command+Option+Esc**(강제 종료)는 항상 내 Mac에서 동작합니다.
 
 ### 연결 비밀번호
 

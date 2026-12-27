@@ -68,6 +68,7 @@ if [[ "$configuration" == "release" ]]; then
     rm -rf "$ld_probe_dir"
 fi
 swift build -c "$configuration" --arch "$arch" --product TailRemote "${build_flags[@]}"
+swift build -c "$configuration" --arch "$arch" --product PeerSeatViewer "${build_flags[@]}"
 products=$(swift build -c "$configuration" --arch "$arch" --show-bin-path)
 app="$PWD/.build/PeerSeat.app"
 
@@ -80,11 +81,22 @@ cp Packaging/io.github.d2n0s4ur.peerseat.daemon.plist "$app/Contents/Library/Lau
 cp "$products/TailRemote" "$app/Contents/MacOS/PeerSeat"
 rsync -a --delete ../web/ "$app/Contents/Resources/Web/"
 
+viewer="$app/Contents/Helpers/PeerSeat Viewer.app"
+rm -rf "$app/Contents/Helpers"
+mkdir -p "$viewer/Contents/"{MacOS,Resources}
+cp Packaging/Viewer-Info.plist "$viewer/Contents/Info.plist"
+for key in CFBundleShortVersionString CFBundleVersion; do
+    /usr/libexec/PlistBuddy -c "Set :$key $(/usr/libexec/PlistBuddy -c "Print :$key" Packaging/Info.plist)" "$viewer/Contents/Info.plist"
+done
+cp Packaging/PeerSeat.icns "$viewer/Contents/Resources/"
+cp "$products/PeerSeatViewer" "$viewer/Contents/MacOS/PeerSeatViewer"
+
 if [[ "$configuration" == "release" ]]; then
     # Served dynamically (180x180 PNG cached from PeerSeat.icns) by Server.swift.
     rm -f "$app/Contents/Resources/Web/icon-180.png"
     python3 ../scripts/minify-web.py "$app/Contents/Resources/Web"
     strip -N "$app/Contents/MacOS/PeerSeat"
+    strip -N "$viewer/Contents/MacOS/PeerSeatViewer"
 fi
 
 if [[ -n "${SIGN_IDENTITY:-}" ]]; then
@@ -123,6 +135,7 @@ elif [[ "$identity" == "Developer ID Application:"* ]]; then
 else
     sign_flags+=(--timestamp=none)
 fi
+codesign "${sign_flags[@]}" "$viewer" # nested code first
 codesign "${sign_flags[@]}" "$app"
 codesign --verify --deep --strict "$app"
 # Finder tracks the bundle's modification time when refreshing its icon.

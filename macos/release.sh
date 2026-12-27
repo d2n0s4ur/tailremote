@@ -115,6 +115,7 @@ fi
 
 codesign --verify --deep --strict "$app"
 verify_codesign_metadata "$app" 1
+verify_codesign_metadata "$app/Contents/Helpers/PeerSeat Viewer.app" 1
 if [[ "$self_signed" != "1" ]]; then
     xcrun stapler validate "$app"
     spctl -a -t exec -vvv "$app"

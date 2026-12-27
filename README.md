@@ -17,11 +17,9 @@
 
 - **Its own identity.** Separate app name, bundle ID, Windows service, settings, and packages, so it can be installed next to TailRemote. Only one can run at a time, because both use the same ports.
 - **No automatic installs.** PeerSeat tells you when a new version exists and opens the download page. It never downloads or runs an update by itself, and a remote viewer cannot start one.
-- **Viewer app for Windows.** It sends Win, Alt+Tab, and other system shortcuts to the remote device, which a browser cannot do.
+- **Viewer app for Windows and macOS.** It sends Win, Alt+Tab, Command+Tab, and other system shortcuts to the remote device, which a browser cannot do.
 - **Optional connection password.** Set one for Tailscale connections in the PeerSeat window or with `peerseat password set`.
 - **No contact with TailRemote servers.** Translations are served by the host itself, and update checks go to this repository's GitHub releases.
-
-Planned: the same kind of viewer app for macOS.
 
 > [!WARNING]
 > No password is set by default. Until you set one, any device your tailnet lets reach port 7443 can control the host. You can also limit access with [Tailscale grants](https://tailscale.com/kb/1324/grants).
@@ -52,6 +50,15 @@ On Windows, devices you pick in the PeerSeat window open in PeerSeat Viewer. You
 - **Win+L** always locks your own PC. To lock the remote one, open **Stream → Lock remote PC**. It needs Remote Unlock on that PC, because you could not sign in again otherwise.
 
 The viewer uses the Microsoft WebView2 Runtime, which is part of Windows 11 and most Windows 10 PCs. Without it, it offers to open your browser.
+
+### Viewer app (macOS)
+
+Devices you pick in the PeerSeat window or menu open in PeerSeat Viewer, which is part of PeerSeat.app. Choose **PeerSeat Viewer** in the menu bar to type an address. If the viewer cannot start, your browser opens instead.
+
+- To send system shortcuts, turn on **PeerSeat Viewer** under **System Settings → Privacy & Security → Accessibility**. This is separate from the permission for PeerSeat. Everything else works without it.
+- Command+Tab, Command+Space, Command+Q, and Control+arrows then go to the remote device while its screen has the focus.
+- Tap **Control+Option** and let go to use these keys on your own Mac, and again to send them.
+- **Control+Command+Q** (lock) and **Command+Option+Esc** (Force Quit) always stay on your own Mac.
 
 ### Connection password
 

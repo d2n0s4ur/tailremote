@@ -369,6 +369,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         menu.addItem(.separator())
         menu.addItem(withTitle: AppLanguage.t("menu.open"), action: #selector(openMainWindow), keyEquivalent: ",").target = self
+        menu.addItem(withTitle: "PeerSeat Viewer", action: #selector(openViewer), keyEquivalent: "").target = self
         if host.networkError != nil {
             menu.addItem(withTitle: AppLanguage.t("menu.connectTailscale"), action: #selector(connectAgain), keyEquivalent: "").target = self
         }
@@ -566,7 +567,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     private weak var hubModel: HubViewModel?
 
+    /// The viewer app inside this bundle. `address` nil just opens it.
+    private static func openViewerApp(_ address: URL?, completion: @escaping @MainActor (Bool) -> Void) {
+        let app = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/PeerSeat Viewer.app", isDirectory: true)
+        guard FileManager.default.fileExists(atPath: app.path) else {
+            completion(false)
+            return
+        }
+        let bundleID = "io.github.d2n0s4ur.peerseat.viewer"
+        // A running app gets no arguments, so it is told with a notification.
+        let isRunning = !NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty
+        let config = NSWorkspace.OpenConfiguration()
+        config.arguments = address.map { [$0.absoluteString] } ?? []
+        config.activates = true
+        NSWorkspace.shared.openApplication(at: app, configuration: config) { app, _ in
+            let opened = app != nil
+            DispatchQueue.main.async {
+                if opened, isRunning, let address {
+                    DistributedNotificationCenter.default().postNotificationName(
+                        Notification.Name(bundleID + ".open"), object: address.absoluteString,
+                        userInfo: nil, deliverImmediately: true
+                    )
+                }
+                completion(opened)
+            }
+        }
+    }
+
+    @objc private func openViewer() { Self.openViewerApp(nil) { _ in } }
+
     private func openViewerURL(
+        _ url: URL,
+        peerName: String,
+        completion: @escaping @MainActor ((opened: Bool, focusedExisting: Bool)) -> Void
+    ) {
+        Self.openViewerApp(url) { [weak self] opened in
+            if opened { completion((true, false)) } else { self?.openInBrowser(url, peerName: peerName, completion: completion) }
+        }
+    }
+
+    private func openInBrowser(
         _ url: URL,
         peerName: String,
         completion: @escaping @MainActor ((opened: Bool, focusedExisting: Bool)) -> Void
