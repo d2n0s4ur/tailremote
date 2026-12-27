@@ -60,6 +60,12 @@ Devices you pick in the PeerSeat window or menu open in PeerSeat Viewer, which i
 - Tap **Control+Option** and let go to use these keys on your own Mac, and again to send them.
 - **Control+Command+Q** (lock) and **Command+Option+Esc** (Force Quit) always stay on your own Mac.
 
+### Resolution
+
+Open **Display** in the viewer toolbar and set **When connecting**: keep the host's resolution (default), match your screen, or use a fixed size. The choice is remembered on that device for each display. On Windows and macOS hosts, the old resolution comes back a few seconds after the last viewer disconnects.
+
+A monitor can only show sizes it supports. If yours is not in the list, the closest one of the same shape is used. For the exact size, choose **Add virtual display**. That is an extra screen, so windows on the host's monitor do not move to it.
+
 ### Connection password
 
 Choose **Set Password** in the PeerSeat window (macOS / Windows), or run `peerseat password set` (all systems, the only way on Linux). Devices then have to enter it once, and can stay signed in for 30 days. Changing it disconnects everyone and signs every device out. If you forget it, set a new one on the host.

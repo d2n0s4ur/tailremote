@@ -1,5 +1,5 @@
 import { api } from './api.js';
-import { displayModeControls, getDisplayModeVersion, resolveOfferMaxSize, viewerMatchTarget, windowsDisplayModes } from './display-mode.js';
+import { displayModeControls, fetchModes, getDisplayModeVersion, parseSize, resolutionChoices, resolveOfferMaxSize, viewerMatchTarget, windowsDisplayModes } from './display-mode.js';
 import { localizeError, onLanguageChange, t } from './i18n.js';
 import { el, formatNetworkPath, renderStreamPanel, segmentedField } from './panel-stream.js';
 
@@ -43,6 +43,8 @@ export function installPanels({
   getDisplay,
   setDisplay,
   getPrefs,
+  applyResolution,
+  setManualMode,
   getSwapCtrlCmd,
   setSwapCtrlCmd,
   getCurrent,
@@ -184,6 +186,60 @@ export function installPanels({
       closePanel();
     }
   });
+
+  /** What to do with the resolution whenever this device connects. */
+  function addResolutionField(box, onApplied) {
+    const { platform } = getHost();
+    const display = getDisplay();
+    const prefs = getPrefs();
+    const field = el('div', null, 'field');
+    const label = el('span', t('mode.onConnect'));
+    label.title = label.textContent;
+    const select = document.createElement('select');
+    select.setAttribute('aria-label', t('mode.onConnect'));
+    const note = el('p', null, 'sub');
+    note.setAttribute('role', 'status');
+    note.hidden = true;
+    const fill = (modes) => {
+      const sizes = resolutionChoices(platform, display, modes);
+      const saved = parseSize(prefs.resolution) ? prefs.resolution : null;
+      if (saved && !sizes.includes(saved)) sizes.unshift(saved);
+      select.replaceChildren(
+        ...(display.isVirtual ? [] : [new Option(t('mode.keepHost'), 'host')]),
+        new Option(t('mode.match'), 'match'),
+        ...sizes.map((size) => new Option(size.replace('x', ' × '), size)),
+      );
+      select.value = saved ?? (display.isVirtual ? 'match' : prefs.resolution);
+    };
+    fill(display.modes);
+    field.append(label, select);
+    box.append(field, note);
+    if (!display.isVirtual && !Array.isArray(display.modes)) {
+      fetchModes(platform, display).then((modes) => { if (select.isConnected) fill(modes); }).catch(() => {});
+    }
+    select.onchange = async () => {
+      if (getDisplay()?.id !== display.id) return;
+      getPrefs().resolution = select.value;
+      save();
+      setManualMode(null);
+      refreshBadges();
+      select.disabled = true;
+      note.hidden = true;
+      try {
+        const target = await applyResolution();
+        if (select.value !== 'host' && !target?.exact) {
+          note.textContent = t('mode.notExact');
+          note.hidden = false;
+        }
+        onApplied();
+      } catch (error) {
+        note.textContent = error.message;
+        note.hidden = false;
+      } finally {
+        select.disabled = false;
+      }
+    };
+  }
 
   async function openDisplayPanel(trigger = $('displayButton')) {
     if (!openPanel(t('toolbar.display'), trigger, 'display')) return;
@@ -329,6 +385,7 @@ export function installPanels({
           });
         }
         setDisplay(updated);
+        if (applied) setManualMode(updated.id);
         refreshBadges();
         if (!touchViewer && getPrefs() && (applied || resized)) zoom.setViewMode(getPrefs().view);
         if (listBox.isConnected) {
@@ -376,6 +433,12 @@ export function installPanels({
         );
       }
       if (showModes) {
+        addResolutionField(controlsBox, () => {
+          if (!listBox.isConnected) return;
+          const activeMeta = listBox.querySelector('.displayRow.active .rowMeta');
+          if (activeMeta) activeMeta.textContent = formatDisplayMeta(getDisplay());
+          renderModeControls(getHost());
+        });
         modeHost = el('div', null, 'modeHost');
         controlsBox.append(modeHost);
         renderModeControls(hostSnapshot);

@@ -102,6 +102,90 @@ export function viewerMatchTarget(platform, { hiDPI, virtual = false } = {}) {
   return virtual ? normalizeMacVirtualTarget(target) : target;
 }
 
+const COMMON_SIZES = ['1280x720', '1920x1080', '1920x1200', '2560x1440', '2560x1600', '3440x1440', '3840x2160'];
+
+export function parseSize(text) {
+  const match = /^(\d{3,5})x(\d{3,5})$/.exec(text);
+  return match ? { width: Number(match[1]), height: Number(match[2]) } : null;
+}
+
+// Windows lists { width, height }; macOS lists [width, height, scale].
+const normalizeModes = (modes) => (Array.isArray(modes) ? modes : []).map((mode) =>
+  (Array.isArray(mode) ? { width: mode[0], height: mode[1], scale: mode[2] } : { width: mode.width, height: mode.height, scale: 1 }));
+
+/** Sizes the viewer may pick for `display`, largest first, as "WxH". */
+export function resolutionChoices(platform, display, modes) {
+  const sizes = new Set(normalizeModes(modes).map(({ width, height }) => width + 'x' + height));
+  if (display.isVirtual) {
+    for (const size of COMMON_SIZES) sizes.add(size);
+    const own = viewerScreenSize();
+    const pixels = viewerMatchTarget(platform, { virtual: true });
+    for (const { width, height } of [own, pixels]) if (width >= 640 && height >= 600) sizes.add(width + 'x' + height);
+  }
+  return [...sizes].map(parseSize).filter(Boolean)
+    .sort((a, b) => b.width - a.width || b.height - a.height)
+    .map(({ width, height }) => width + 'x' + height);
+}
+
+/**
+ * The mode to apply on connect. `resolution` is 'host', 'match' or "WxH".
+ * Null means leave the display alone. `exact` is false if the monitor only offers something close.
+ */
+export function connectTarget(resolution, platform, display, modes) {
+  const fixed = parseSize(resolution);
+  const own = viewerMatchTarget(platform, { virtual: Boolean(display.isVirtual) });
+  if (display.isVirtual) {
+    if (!fixed) return { ...own, exact: true };
+    const hiDPI = platform !== 'windows' && own.hiDPI && Math.max(fixed.width, fixed.height) <= 4096;
+    return { ...fixed, hiDPI, exact: true };
+  }
+  if (!fixed && resolution !== 'match') return null;
+  const list = normalizeModes(modes);
+  const find = ({ width, height }, scales) => {
+    for (const scale of scales) {
+      if (list.some((m) => m.width === width && m.height === height && m.scale === scale)) {
+        return { width, height, hiDPI: scale === 2, exact: true };
+      }
+    }
+    return null;
+  };
+  const scales = platform === 'windows' ? [1] : own.hiDPI ? [2, 1] : [1, 2];
+  if (fixed) return find(fixed, scales);
+  // On a HiDPI screen the pixel size may be more than the monitor has; the size in points is next best.
+  const exact = find(own, scales) ?? find(viewerScreenSize(), scales);
+  if (exact) return exact;
+  // Otherwise the largest mode of about the same shape, so the picture still fills the screen.
+  const aspect = own.width / own.height;
+  const area = (m) => m.width * m.height;
+  const curW = platform === 'windows' ? display.pixelWidth || display.width : display.width;
+  const curH = platform === 'windows' ? display.pixelHeight || display.height : display.height;
+  const near = list.filter((m) =>
+    Math.abs(m.width / m.height / aspect - 1) <= 0.04 &&
+    m.width <= own.width && m.height <= own.height && area(m) * 2 >= curW * curH);
+  near.sort((a, b) => area(b) - area(a) || scales.indexOf(a.scale) - scales.indexOf(b.scale));
+  return near.length ? { width: near[0].width, height: near[0].height, hiDPI: near[0].scale === 2, exact: false } : null;
+}
+
+export function hasMode(platform, display, { width, height, hiDPI }) {
+  if (platform === 'windows') {
+    return (display.pixelWidth || display.width) === width && (display.pixelHeight || display.height) === height;
+  }
+  return display.width === width && display.height === height &&
+    ((display.pixelWidth || display.width) > display.width) === Boolean(hiDPI);
+}
+
+export async function fetchModes(platform, display) {
+  if (Array.isArray(display.modes)) return display.modes;
+  return platform === 'windows' ? api('/api/displays/' + encodeURIComponent(display.id) + '/modes') : [];
+}
+
+export async function postDisplayMode(display, body) {
+  bumpDisplayModeVersion();
+  const updated = await api('/api/displays/' + encodeURIComponent(display.id) + '/mode', 'POST', body);
+  bumpDisplayModeVersion();
+  return updated;
+}
+
 export function resolveOfferMaxSize(touchViewer, display = null, dataSaver = false) {
   if (touchViewer) {
     const longCap = dataSaver ? 1920 : 3840;

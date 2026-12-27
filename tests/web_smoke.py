@@ -579,7 +579,7 @@ def main() -> int:
                 "Timed out waiting for initial connected Windows offer",
             )
             wait_until(
-                lambda: cdp.evaluate("Boolean(document.querySelector('#panel select'))", session_id),
+                lambda: cdp.evaluate("Boolean(document.querySelector('#panel .modeHost select'))", session_id),
                 "Timed out waiting for Windows resolution <select>",
             )
             cdp.evaluate("fetch('/api/config', { cache: 'no-store' }).then(() => true)", session_id)
@@ -587,7 +587,7 @@ def main() -> int:
             offers_connected = len(offer_requests)
             cdp.evaluate(
                 """(() => {
-                  const sel = document.querySelector('#panel select');
+                  const sel = document.querySelector('#panel .modeHost select');
                   if (!sel) throw new Error('Windows resolution <select> not found');
                   sel.value = '2560 × 1664';
                   sel.dispatchEvent(new Event('change'));
@@ -603,7 +603,7 @@ def main() -> int:
                 raise RuntimeError(f"Unexpected seamless Windows mode POST: {mode_requests[-1]!r}")
             wait_until(
                 lambda: cdp.evaluate(
-                    "document.querySelector('#panel select')?.disabled === false && document.querySelector('#panel fieldset')?.disabled === false",
+                    "document.querySelector('#panel .modeHost select')?.disabled === false && document.querySelector('#panel fieldset')?.disabled === false",
                     session_id,
                 ),
                 "Timed out waiting for seamless Windows mode POST to settle",
@@ -615,7 +615,7 @@ def main() -> int:
             race_hooks["mode_reconnect_required"] = True
             cdp.evaluate(
                 """(() => {
-                  const sel = document.querySelector('#panel select');
+                  const sel = document.querySelector('#panel .modeHost select');
                   if (!sel) throw new Error('Windows resolution <select> not found');
                   sel.value = '2560 × 1600';
                   sel.dispatchEvent(new Event('change'));
@@ -731,7 +731,7 @@ def main() -> int:
             cdp.evaluate("document.getElementById('qualityButton').click()", session_id)
             if cdp.evaluate(
                 "[...document.querySelectorAll('#panel .field')].some(row => /Codec|Automatic/.test(row.textContent)) || "
-                "Boolean(document.querySelector('#panel select'))", session_id,
+                "Boolean(document.querySelector('#panel .modeHost select'))", session_id,
             ):
                 raise RuntimeError("Settings contains a codec picker")
             cdp.evaluate("document.getElementById('panel').close()", session_id)

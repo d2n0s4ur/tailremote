@@ -1,6 +1,6 @@
 import { api, readStorage, writeStorage } from './api.js';
 import { setAudioOffer } from './codec.js';
-import { resolveOfferMaxSize, sameOfferMaxSize, viewerMatchTarget } from './display-mode.js';
+import { connectTarget, fetchModes, hasMode, parseSize, postDisplayMode, resolveOfferMaxSize, sameOfferMaxSize, viewerMatchTarget } from './display-mode.js';
 import { installDisplaySwitcher } from './display-switcher.js';
 import { initLanguage, onLanguageChange, t } from './i18n.js';
 import { createZoom, createDesktopView } from './zoom.js';
@@ -47,6 +47,7 @@ const DEFAULTS = {
   view: 'fit',
   hud: false,
   hdr: false,
+  resolution: 'host',
 };
 
 startViewer();
@@ -135,6 +136,57 @@ function startViewer() {
     if (!display || !prefs) return;
     writeStorage('localStorage', prefKey(), JSON.stringify(Object.fromEntries(Object.entries(prefs).filter(([key]) => key !== 'codec'))));
   }
+  function savedPrefs(id) {
+    try {
+      const parsed = JSON.parse(readStorage('localStorage', 'peerseat.display.' + id) || '{}');
+      if (parsed && typeof parsed === 'object') return parsed;
+    } catch {}
+    return {};
+  }
+
+  // Set while the user has picked another mode by hand; the saved choice waits for the next visit.
+  let manualModeDisplay = null;
+  let lastModeAttempt = { id: null, at: 0 };
+
+  /**
+   * Applies the saved resolution to the shown display. Runs once there is a session: the host puts
+   * the old mode back when the last session ends. Returns the target, or null if nothing fits.
+   */
+  async function applyResolution() {
+    const active = getCurrent();
+    const shown = display;
+    if (!active?.id || !shown || !prefs || !host || host.displayModes === false) return null;
+    const { platform } = host;
+    if (platform === 'linux' && !shown.isVirtual) return null;
+    const stale = () => getCurrent() !== active || display?.id !== shown.id;
+    let body;
+    let target = null;
+    if (prefs.resolution === 'host' && !shown.isVirtual) {
+      if (!shown.canRestore) return null;
+      body = { restore: true };
+    } else {
+      target = connectTarget(prefs.resolution, platform, shown, shown.isVirtual ? [] : await fetchModes(platform, shown));
+      if (stale() || !target || hasMode(platform, shown, target)) return target;
+      body = { width: target.width, height: target.height, hiDPI: target.hiDPI };
+    }
+    const updated = await postDisplayMode(shown, { ...body, sessionID: active.id });
+    if (stale()) return target;
+    host = { ...host, displays: host.displays.map((d) => (d.id === shown.id ? updated : d)) };
+    setDisplay(updated);
+    refreshBadges();
+    if (!touchViewer) zoom.setViewMode(prefs.view);
+    if (updated.reconnectRequired) await session.connect();
+    return target;
+  }
+
+  function applyResolutionOnConnect() {
+    if (!prefs || !display || prefs.resolution === 'host' || manualModeDisplay === display.id) return;
+    // A mode change can itself cause a reconnect; do not go round in circles.
+    if (lastModeAttempt.id === display.id && performance.now() - lastModeAttempt.at < 10000) return;
+    lastModeAttempt = { id: display.id, at: performance.now() };
+    applyResolution().catch(() => {}); // the display keeps its current mode
+  }
+
   const setLabel = (id, text) => {
     const el = $(id);
     const label = el.querySelector('.btnLabel');
@@ -148,7 +200,7 @@ function startViewer() {
     const target = viewerMatchTarget(host?.platform, { virtual: isWin && Boolean(display.isVirtual) });
     const curW = isWin ? (display.pixelWidth || display.width) : display.width;
     const curH = isWin ? (display.pixelHeight || display.height) : display.height;
-    const mismatch = !phoneViewer && (curW !== target.width || curH !== target.height);
+    const mismatch = !phoneViewer && !parseSize(prefs.resolution) && (curW !== target.width || curH !== target.height);
     $('displayMismatchDot').hidden = !mismatch;
     setLabel('qualityButton', prefs.dataSaver ? t('panel.dataSaver') : t('panel.auto'));
     $('qualityButton').title = t('toolbar.streamTitle');
@@ -360,14 +412,10 @@ function startViewer() {
   async function selectDisplay(next, push, generation = beginSelection(), matchViewer = true) {
     if (!isSelectionCurrent(generation)) return;
     if (next.isVirtual && matchViewer && !phoneViewer) {
-      const isWin = host.platform === 'windows';
-      const target = viewerMatchTarget(host.platform, { virtual: true });
-      const curW = isWin ? (next.pixelWidth || next.width) : next.width;
-      const curH = isWin ? (next.pixelHeight || next.height) : next.height;
-      const curHiDPI = !isWin && (next.pixelWidth || next.width) > next.width;
-      if (curW !== target.width || curH !== target.height || curHiDPI !== target.hiDPI) {
+      const { width, height, hiDPI } = connectTarget(savedPrefs(next.id).resolution, host.platform, next);
+      if (!hasMode(host.platform, next, { width, height, hiDPI })) {
         try {
-          next = await api('/api/displays/' + encodeURIComponent(next.id) + '/mode', 'POST', target);
+          next = await postDisplayMode(next, { width, height, hiDPI });
         } catch {
           // Keep current virtual mode if the host cannot apply this geometry.
         }
@@ -379,11 +427,7 @@ function startViewer() {
     const prevHdrActive = Boolean(prefs?.hdr && display?.hdr);
     display = next;
     syncCursorBaked();
-    let saved = {};
-    try {
-      const parsed = JSON.parse(readStorage('localStorage', prefKey()) || '{}');
-      if (parsed && typeof parsed === 'object') saved = parsed;
-    } catch {}
+    const saved = savedPrefs(display.id);
     prefs = Object.fromEntries(Object.entries(DEFAULTS).map(([key, value]) => [key, saved[key] ?? value]));
     if (saved.dataSaver === undefined) {
       const oldBitrate = String(saved.maxBitrate ?? '');
@@ -447,6 +491,7 @@ function startViewer() {
         session.claimTab(display.id);
         prevSession.applyAudio?.();
         prevSession.sendRaw?.('request-keyframe');
+        if (matchViewer) applyResolutionOnConnect();
         return;
       } catch {
         if (!isSelectionCurrent(generation)) return;
@@ -501,6 +546,7 @@ function startViewer() {
     refreshSound,
     scheduleHide,
     onFirstFrame: () => {
+      applyResolutionOnConnect();
       if (!hasPlayedFirstFrame) {
         hasPlayedFirstFrame = true;
         initialHideUntil = performance.now() + 2800;
@@ -618,6 +664,8 @@ function startViewer() {
     getDisplay,
     setDisplay,
     getPrefs,
+    applyResolution,
+    setManualMode: (id) => { manualModeDisplay = id; },
     getSwapCtrlCmd,
     setSwapCtrlCmd,
     getCurrent,

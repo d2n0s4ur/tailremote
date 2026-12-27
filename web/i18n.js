@@ -1,4 +1,4 @@
-export const I18N_VERSION = '051ad3a3f89d';
+export const I18N_VERSION = '9b26bace1972';
 
 export const SUPPORTED_LOCALES = [
   'en',
@@ -149,6 +149,9 @@ const EN_DICT = {
   "mode.restore": "Restore",
   "mode.useVirtual": "Use a virtual display",
   "mode.noPhysicalMonitor": "No physical monitor detected. Add a virtual display to match this screen.",
+  "mode.onConnect": "When connecting",
+  "mode.keepHost": "Keep host resolution",
+  "mode.notExact": "This monitor has no mode that matches exactly. Use a virtual display for the exact size.",
   "mode.hostResolution": "Host resolution",
   "transfer.uploadFailed": "Upload failed.",
   "transfer.networkError": "Network error during upload.",
