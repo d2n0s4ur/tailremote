@@ -250,6 +250,9 @@ extension HostHTTPServerTests {
             let session = URLSession(configuration: config)
             defer { session.invalidateAndCancel() }
 
+            // Well above the 2 MB/s cap, yet within reach of a busy shared CI machine (27 MB/s was seen).
+            let unpacedMBs = 5 * Double(HTTPTransferPacer.initialYieldCapBytesPerSec) / (1024 * 1024)
+
             // Phase 1: Uncongested baseline (32 MB download + 32 MB upload).
             let baselineSize = 32 * 1024 * 1024
             let baselineData = payload(baselineSize)
@@ -280,8 +283,8 @@ extension HostHTTPServerTests {
             let dlMBs = (Double(baselineSize) / (1024 * 1024)) / max(dlSec, 0.0001)
             let ulMBs = (Double(baselineSize) / (1024 * 1024)) / max(ulSec, 0.0001)
             print(String(format: "[HTTPTransferPacer Bench] Uncongested 32MB: download=%.1f MB/s (%.3fs), upload=%.1f MB/s (%.3fs)", dlMBs, dlSec, ulMBs, ulSec))
-            XCTAssertGreaterThan(dlMBs, 30.0, "uncongested download should run at full loopback speed")
-            XCTAssertGreaterThan(ulMBs, 30.0, "uncongested upload should run at full loopback speed")
+            XCTAssertGreaterThan(dlMBs, unpacedMBs, "uncongested download should run at full loopback speed")
+            XCTAssertGreaterThan(ulMBs, unpacedMBs, "uncongested upload should run at full loopback speed")
 
             // Phase 2: Congested yield (active session + congestion -> 2 MB/s cap across concurrent upload + download).
             let yieldSize = 2 * 1024 * 1024
@@ -337,7 +340,7 @@ extension HostHTTPServerTests {
             XCTAssertEqual(digest(try Data(contentsOf: recFile)), digest(recoveryData))
             let recMBs = (Double(recoverySize) / (1024 * 1024)) / max(recSec, 0.0001)
             print(String(format: "[HTTPTransferPacer Bench] Post-sessionEnded recovery 16MB: download=%.1f MB/s (%.3fs)", recMBs, recSec))
-            XCTAssertGreaterThan(recMBs, 30.0, "ending session must immediately restore full transfer speed")
+            XCTAssertGreaterThan(recMBs, unpacedMBs, "ending session must immediately restore full transfer speed")
         }
     }
 
