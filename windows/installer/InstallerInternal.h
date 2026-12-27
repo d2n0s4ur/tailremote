@@ -98,6 +98,40 @@ inline DeferredUninstallCleanup buildDeferredUninstallCleanup(
     return out;
 }
 
+// Not DETACHED_PROCESS: without a console PowerShell exits with 0 and does nothing.
+constexpr DWORD kCleanupProcessFlags = CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT;
+
+// PendingFileRenameOperations holds pairs of strings (source, destination); an empty destination means
+// "delete at the next restart". Returns the value without the deletions of `paths`, everything else as is.
+inline std::vector<wchar_t> dropPendingDeletes(const std::vector<wchar_t> &value, const std::vector<std::wstring> &paths) {
+    std::vector<std::wstring> items;
+    for (size_t at = 0; at < value.size();) {
+        size_t end = at;
+        while (end < value.size() && value[end] != L'\0') ++end;
+        items.emplace_back(value.data() + at, end - at);
+        at = end + 1;
+    }
+    std::vector<wchar_t> out;
+    auto put = [&](const std::wstring &s) { out.insert(out.end(), s.begin(), s.end()); out.push_back(L'\0'); };
+    size_t i = 0;
+    for (; i + 1 < items.size() && !items[i].empty(); i += 2) {
+        std::wstring source = items[i];
+        if (source[0] == L'*') { // "*1\??\C:\..."
+            size_t digits = 1;
+            while (digits < source.size() && source[digits] >= L'0' && source[digits] <= L'9') ++digits;
+            source.erase(0, digits);
+        }
+        if (source.rfind(L"\\??\\", 0) == 0) source.erase(0, 4);
+        const bool ours = items[i + 1].empty() && std::any_of(paths.begin(), paths.end(), [&](const std::wstring &p) {
+            return _wcsicmp(p.c_str(), source.c_str()) == 0;
+        });
+        if (!ours) { put(items[i]); put(items[i + 1]); }
+    }
+    for (; i < items.size(); ++i) if (!items[i].empty()) put(items[i]); // not a pair: leave it to Windows
+    if (!out.empty()) out.push_back(L'\0');
+    return out;
+}
+
 struct InstallerLaunchArgs {
     bool uninstall = false;
     bool silent = false;

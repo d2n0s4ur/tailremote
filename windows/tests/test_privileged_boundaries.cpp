@@ -442,7 +442,7 @@ int main() {
         si.cb = sizeof(si);
         PROCESS_INFORMATION pi{};
         CHECK(CreateProcessW(psExe.c_str(), liveCleanup.commandLine.data(), nullptr, nullptr, FALSE,
-                             CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT,
+                             installer::kCleanupProcessFlags,
                              liveCleanup.environmentBlock.data(), stage.c_str(), &si, &pi) != 0);
         DWORD waitRc = WaitForSingleObject(pi.hProcess, 15000);
         DWORD exitCode = 1;
@@ -457,6 +457,22 @@ int main() {
         CHECK(!fs::exists(markerFile));
 
         CHECK(fs::removeAll(stage));
+
+        // Reinstalling cancels our own deletions at restart and nobody else's.
+        auto multi = [](std::initializer_list<const wchar_t *> items) {
+            std::vector<wchar_t> v;
+            for (auto *s : items) { v.insert(v.end(), s, s + wcslen(s)); v.push_back(L'\0'); }
+            v.push_back(L'\0');
+            return v;
+        };
+        const std::vector<std::wstring> ours{L"C:\\Program Files\\PeerSeat\\PeerSeat.exe"};
+        CHECK(installer::dropPendingDeletes(
+                  multi({L"\\??\\C:\\a.tmp", L"", L"*1\\??\\C:\\Program Files\\PeerSeat\\peerseat.EXE", L"",
+                         L"\\??\\C:\\new", L"!\\??\\C:\\old", L"\\??\\C:\\Program Files\\PeerSeat\\PeerSeat.exe", L"",
+                         L"\\??\\C:\\Program Files\\PeerSeat\\PeerSeat.exe", L"!\\??\\C:\\kept"}), ours) ==
+              multi({L"\\??\\C:\\a.tmp", L"", L"\\??\\C:\\new", L"!\\??\\C:\\old",
+                     L"\\??\\C:\\Program Files\\PeerSeat\\PeerSeat.exe", L"!\\??\\C:\\kept"}));
+        CHECK(installer::dropPendingDeletes(multi({L"\\??\\C:\\Program Files\\PeerSeat\\PeerSeat.exe", L""}), ours).empty());
     }
 
     // 6. Service install path & executable trust

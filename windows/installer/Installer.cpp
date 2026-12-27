@@ -692,7 +692,12 @@ int installer::runInstaller(HINSTANCE instance, int show) {
     gInstallDir = defaultInstallDir();
 
     InstallerLaunchArgs args = parseInstallerCommandLine(gInstallDir, gLang);
-    if (args.uninstall) gMode = Mode::Uninstall;
+    if (args.uninstall) {
+        gMode = Mode::Uninstall;
+        // A folder that is some program's current directory cannot be removed.
+        wchar_t sysDir[MAX_PATH]{};
+        if (GetSystemDirectoryW(sysDir, ARRAYSIZE(sysDir))) SetCurrentDirectoryW(sysDir);
+    }
     if (auto rc = runInstallerWorkerOrSilent(args, gInstallDir)) {
         CoUninitialize();
         return *rc;

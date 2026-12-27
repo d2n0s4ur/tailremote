@@ -320,6 +320,47 @@ static bool hasReparsePoint(const std::wstring &p) {
     return fs::isReparsePoint(p);
 }
 
+// An earlier uninstall may have asked Windows to delete these at the next restart. That must not hit
+// the copy we are about to install.
+static void cancelPendingDeletes(const std::wstring &targetDir) {
+    constexpr auto kKey = L"SYSTEM\\CurrentControlSet\\Control\\Session Manager";
+    constexpr auto kValue = L"PendingFileRenameOperations";
+    HKEY key = nullptr;
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, kKey, 0, KEY_QUERY_VALUE | KEY_SET_VALUE, &key) != ERROR_SUCCESS) return;
+    DWORD type = 0, size = 0;
+    if (RegQueryValueExW(key, kValue, nullptr, &type, nullptr, &size) == ERROR_SUCCESS && type == REG_MULTI_SZ && size) {
+        std::vector<wchar_t> value(size / sizeof(wchar_t));
+        size = DWORD(value.size() * sizeof(wchar_t));
+        if (RegQueryValueExW(key, kValue, nullptr, &type, reinterpret_cast<BYTE *>(value.data()), &size) == ERROR_SUCCESS) {
+            value.resize(size / sizeof(wchar_t));
+            const auto same = dropPendingDeletes(value, {});
+            const auto kept = dropPendingDeletes(value, {fs::join(targetDir, L"PeerSeat.exe"), fs::join(targetDir, L"Uninstall.exe")});
+            if (kept.empty() && !same.empty()) RegDeleteValueW(key, kValue);
+            else if (kept.size() != same.size())
+                RegSetValueExW(key, kValue, 0, REG_MULTI_SZ, reinterpret_cast<const BYTE *>(kept.data()), DWORD(kept.size() * sizeof(wchar_t)));
+        }
+    }
+    RegCloseKey(key);
+}
+
+// Windows does not delete a running program, but it does let us move it. Returns where the file is now,
+// or an empty string if it is gone.
+static std::wstring moveOutOfInstallDir(const std::wstring &path, const std::wstring &targetDir) {
+    if (!fs::exists(path)) return {};
+    fs::removePath(path);
+    if (!fs::exists(path)) return {};
+    wchar_t windows[MAX_PATH]{};
+    GetSystemWindowsDirectoryW(windows, ARRAYSIZE(windows));
+    const std::wstring name = L"PeerSeat-uninstall-" + std::to_wstring(GetCurrentProcessId()) + L"-" +
+                              std::to_wstring(GetTickCount64()) + L".old";
+    // The second place is for installations on another drive: a running program cannot change drives.
+    for (const auto &dir : {fs::join(windows, L"Temp"), fs::parentPath(targetDir)}) {
+        const auto to = fs::join(dir, name);
+        if (MoveFileExW(path.c_str(), to.c_str(), 0)) return to;
+    }
+    return path;
+}
+
 bool performInstall(const std::wstring &targetDirStr, bool installService, bool desktopShortcut,
                     std::wstring &errOut, uint32_t *codeOut) {
     if (codeOut) *codeOut = 0;
@@ -445,6 +486,8 @@ bool performInstall(const std::wstring &targetDirStr, bool installService, bool 
         return failStage(tv::SetupStage::CopyFiles, enumErr);
     }
     cleanupOwned();
+
+    cancelPendingDeletes(targetDir);
 
     installedRelPaths.push_back(L"install-manifest.txt");
 
@@ -634,25 +677,32 @@ bool performUninstall(std::wstring &errOut, uint32_t *codeOut) {
             fs::removePath(d);
         }
 
-        // Elevated deferred cleanup: wait for the setup UI (or self) to exit, then delete
-        // PeerSeat.exe / legacy Uninstall.exe and remove targetDir only if empty.
-        auto legacyUninstall = fs::join(targetDir, L"Uninstall.exe");
-        MoveFileExW(hostExe.c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
-        MoveFileExW(legacyUninstall.c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
-
-        DWORD waitPid = gSetupUiPid ? gSetupUiPid : GetCurrentProcessId();
+        // The setup UI and this process still run from the installed files. Move those out of the way and
+        // remove targetDir now, but only if nothing else is in it.
         wchar_t sysDir[MAX_PATH]{};
         GetSystemDirectoryW(sysDir, ARRAYSIZE(sysDir));
+        SetCurrentDirectoryW(sysDir);
+        const auto leftHost = moveOutOfInstallDir(hostExe, targetDir);
+        const auto leftLegacy = moveOutOfInstallDir(fs::join(targetDir, L"Uninstall.exe"), targetDir);
+        RemoveDirectoryW(targetDir.c_str());
+
+        // Deferred cleanup: once the setup UI (or this process) exits, delete what was moved and try
+        // targetDir again. A restart is the last resort.
+        for (const auto &left : {leftHost, leftLegacy})
+            if (!left.empty()) MoveFileExW(left.c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
+        if (fs::isEmptyDir(targetDir) || (!leftHost.empty() && leftHost == hostExe))
+            MoveFileExW(targetDir.c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT); // fails if not empty
+
+        DWORD waitPid = gSetupUiPid ? gSetupUiPid : GetCurrentProcessId();
         auto psExe = fs::join(fs::join(fs::join(sysDir, L"WindowsPowerShell"), L"v1.0"), L"powershell.exe");
         wchar_t *parentEnv = GetEnvironmentStringsW();
-        auto cleanup = buildDeferredUninstallCleanup(psExe, waitPid, hostExe, legacyUninstall, targetDir, parentEnv);
+        auto cleanup = buildDeferredUninstallCleanup(psExe, waitPid, leftHost, leftLegacy, targetDir, parentEnv);
         if (parentEnv) FreeEnvironmentStringsW(parentEnv);
         STARTUPINFOW si{};
         si.cb = sizeof(si);
         PROCESS_INFORMATION pi{};
         if (CreateProcessW(psExe.c_str(), cleanup.commandLine.data(), nullptr, nullptr, FALSE,
-                           DETACHED_PROCESS | CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT,
-                           cleanup.environmentBlock.data(), nullptr, &si, &pi)) {
+                           kCleanupProcessFlags, cleanup.environmentBlock.data(), sysDir, &si, &pi)) {
             CloseHandle(pi.hThread);
             CloseHandle(pi.hProcess);
         }
