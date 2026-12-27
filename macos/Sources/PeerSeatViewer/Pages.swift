@@ -29,6 +29,13 @@ enum Pages {
       for (const type of ['focusin', 'focusout', 'click']) document.addEventListener(type, () => setTimeout(sync), true);
       for (const type of ['focus', 'blur']) window.addEventListener(type, () => setTimeout(sync));
       setInterval(sync, 250);
+      document.addEventListener('pointerdown', (e) => {
+        if (e.isTrusted && document.getElementById('stage')?.contains(e.target)) host.postMessage('resume');
+      }, true);
+
+      // WebKit may call this window a standalone app, for which the page hides its full screen button.
+      const matchMedia = window.matchMedia.bind(window);
+      window.matchMedia = (query) => matchMedia(String(query).includes('display-mode') ? 'not all' : query);
 
       // WebKit's own full screen leaves on Esc, which belongs to the remote device.
       let full = null, wanted = null;

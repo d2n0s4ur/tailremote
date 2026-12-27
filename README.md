@@ -46,7 +46,7 @@ Then:
 On Windows, devices you pick in the PeerSeat window open in PeerSeat Viewer. You can also start **PeerSeat Viewer** from the Start menu and type an address. Browsers still work, and are what other systems use.
 
 - Win, Alt+Tab, Alt+F4, Ctrl+Esc, and Print Screen go to the remote device while its screen has the focus.
-- Tap **Ctrl+Alt** and let go to use these keys on your own PC, and again to send them.
+- Tap **Ctrl+Alt** and let go to use these keys on your own PC. They go to the remote device again when you come back to the viewer from another window, click the remote screen, or tap Ctrl+Alt again.
 - **Win+L** always locks your own PC. To lock the remote one, open **Stream → Lock remote PC**. It needs Remote Unlock on that PC, because you could not sign in again otherwise.
 
 The viewer uses the Microsoft WebView2 Runtime, which is part of Windows 11 and most Windows 10 PCs. Without it, it offers to open your browser.
@@ -57,8 +57,8 @@ Devices you pick in the PeerSeat window or menu open in PeerSeat Viewer, which i
 
 - To send system shortcuts, turn on **PeerSeat Viewer** under **System Settings → Privacy & Security → Accessibility**. This is separate from the permission for PeerSeat. Everything else works without it.
 - Command+Tab, Command+Space, Command+Q, and Control+arrows then go to the remote device while its screen has the focus.
-- Tap **Control+Option** and let go to use these keys on your own Mac, and again to send them.
-- **Control+Command+Q** (lock) and **Command+Option+Esc** (Force Quit) always stay on your own Mac.
+- Tap **Control+Option** and let go to use these keys on your own Mac. They go to the remote device again when you come back to the viewer from another window, click the remote screen, or tap Control+Option again.
+- **Control+Command+Q** (lock) and **Command+Option+Esc** (Force Quit) always stay on your own Mac. **Control+Command+F** makes the viewer full screen.
 
 ### Resolution
 

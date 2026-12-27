@@ -24,8 +24,10 @@ struct KeyCapture {
     private static let clipboardKeys: Set<Int> = [7, 8, 9] // X, C, V: the page needs the real copy and paste
     private static let controlKeys: Set<Int> = [49, 123, 124, 125, 126] // Space and arrows: input source, Mission Control
 
-    /// Call when capture starts or stops. Keys held then belong to macOS.
+    /// Call when capture starts. Keys held then belong to macOS.
+    /// Capture always starts switched on: coming back to the viewer takes the system keys again.
     mutating func reset(mods: Mods = []) {
+        suspended = false
         held = []
         armedAt = nil
         lastMods = mods
@@ -70,6 +72,8 @@ struct KeyCapture {
             if key == 53 && mods.contains(.option) { return false }
             // So does Control+Command+Q: whoever locks the screen expects this Mac to lock.
             if key == 12 && mods.contains(.control) { return false }
+            // Control+Command+F is full screen for the viewer window.
+            if key == 3 && mods == [.command, .control] { return false }
             return !(clipboardKeys.contains(key) && mods.isDisjoint(with: [.control, .option]))
         }
         return mods.contains(.control) && controlKeys.contains(key)

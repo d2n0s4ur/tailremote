@@ -28,6 +28,7 @@ final class ViewerTests: XCTestCase {
         XCTAssertEqual(c.handle(.down, key: v, mods: [.command, .option], time: 0).verdict, .capture)
         XCTAssertEqual(c.handle(.down, key: escape, mods: [.command, .option], time: 0).verdict, .pass)
         XCTAssertEqual(c.handle(.down, key: q, mods: [.command, .control], time: 0).verdict, .pass)
+        XCTAssertEqual(c.handle(.down, key: 3, mods: [.command, .control], time: 0).verdict, .pass)
     }
 
     func testTappingControlOptionSwitches() {
@@ -43,6 +44,9 @@ final class ViewerTests: XCTestCase {
         XCTAssertTrue(c.suspended)
         XCTAssertEqual(c.handle(.down, key: tab, mods: .command, time: 2).verdict, .pass)
         XCTAssertTrue(tap(.option))
+        XCTAssertFalse(c.suspended)
+        XCTAssertTrue(tap(.control))
+        c.reset() // left the viewer and came back
         XCTAssertFalse(c.suspended)
         XCTAssertFalse(tap(.control, held: 2))
         XCTAssertFalse(tap(.control, clicked: true))

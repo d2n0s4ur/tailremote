@@ -25,8 +25,7 @@ final class KeyTap {
         tap = nil
         source = nil
         guard on, Self.isAllowed else { return }
-        capture.reset(mods: Self.mods(CGEventSource.flagsState(.combinedSessionState)))
-        clicks = Self.clickCount()
+        resume()
         let types: [CGEventType] = [.keyDown, .keyUp, .flagsChanged]
         let mask = types.reduce(CGEventMask(0)) { $0 | (CGEventMask(1) << $1.rawValue) }
         guard let port = CGEvent.tapCreate(
@@ -47,6 +46,15 @@ final class KeyTap {
         source = CFMachPortCreateRunLoopSource(nil, port, 0)
         CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
         CGEvent.tapEnable(tap: port, enable: true)
+    }
+
+    /// Starts capture afresh, also after the user had switched it off.
+    func resume() {
+        capture.reset(mods: Self.mods(CGEventSource.flagsState(.combinedSessionState)))
+        clicks = Self.clickCount()
+        guard suspended else { return }
+        suspended = false
+        onToggle?(false)
     }
 
     /// Returns whether macOS should still get the event.

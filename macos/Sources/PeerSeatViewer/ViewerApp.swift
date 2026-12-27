@@ -65,6 +65,10 @@ final class ViewerAppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValida
             viewer.window.setFrameOrigin(NSPoint(x: last.frame.minX + 24, y: last.frame.minY - 24))
         }
         viewer.onFocusChange = { [weak self] in self?.updateCapture() }
+        viewer.onStageClick = { [weak self] in
+            guard let self, self.keys.suspended, self.focused != nil else { return }
+            self.keys.resume()
+        }
         viewer.onClose = { [weak self] closed in
             self?.windows.removeAll { $0 === closed }
             self?.updateCapture()

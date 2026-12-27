@@ -28,10 +28,11 @@ struct KeyDecision {
 class KeyCapture {
 public:
     // Call with the keys already held when capture starts. Their releases are left to Windows.
+    // Capture always starts switched on: coming back to the viewer takes the system keys again.
     void reset(bool lshift = false, bool rshift = false, bool lctrl = false, bool rctrl = false,
                bool lalt = false, bool ralt = false) {
         for (auto &k : held_) k = Free;
-        armed_ = false;
+        armed_ = suspended_ = false;
         side_[0] = lshift; side_[1] = rshift; side_[2] = lctrl;
         side_[3] = rctrl;  side_[4] = lalt;   side_[5] = ralt;
     }

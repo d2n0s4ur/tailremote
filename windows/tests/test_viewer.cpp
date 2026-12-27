@@ -83,6 +83,10 @@ int main() {
         CHECK(!tap(vk::LCtrl, vk::RAlt, 100));  // AltGr
         CHECK(is(c.handle(vk::LWin, true), Verdict::Capture));
         CHECK(!c.suspended());
+        c.handle(vk::LWin, false);
+        CHECK(tap(vk::LCtrl, vk::LAlt, 100) && c.suspended());
+        c.reset(); // left the viewer and came back
+        CHECK(!c.suspended() && is(c.handle(vk::LWin, true), Verdict::Capture));
     }
     {   // Real Ctrl+Alt shortcuts do not switch.
         for (unsigned other : {unsigned(0x2E), unsigned(0x25), D, vk::LShift, vk::Tab, vk::LWin}) {

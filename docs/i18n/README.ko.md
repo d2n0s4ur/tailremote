@@ -46,7 +46,7 @@ TailRemote가 설치되어 있다면 먼저 종료하세요. Windows에서 원�
 Windows에서는 PeerSeat 창에서 고른 기기가 PeerSeat Viewer로 열립니다. 시작 메뉴에서 **PeerSeat Viewer**를 열고 주소를 직접 입력해도 됩니다. 브라우저 접속도 그대로 쓸 수 있고, 다른 시스템에서는 브라우저를 사용합니다.
 
 - 원격 화면을 조작하는 동안 Win, Alt+Tab, Alt+F4, Ctrl+Esc, Print Screen이 원격 기기로 전달됩니다.
-- **Ctrl+Alt**를 짧게 눌렀다 떼면 이 키들을 내 PC에서 쓰고, 다시 누르면 원격 기기로 보냅니다.
+- **Ctrl+Alt**를 짧게 눌렀다 떼면 이 키들을 내 PC에서 씁니다. 다른 창에 갔다가 뷰어로 돌아오거나, 원격 화면을 클릭하거나, Ctrl+Alt를 다시 누르면 원격 기기로 보냅니다.
 - **Win+L**은 항상 내 PC를 잠급니다. 원격 PC는 **스트림 → 원격 PC 잠그기**로 잠급니다. 잠근 뒤 다시 로그인할 수 있도록, 그 PC에 원격 잠금 해제가 켜져 있어야 합니다.
 
 뷰어는 Windows 11과 대부분의 Windows 10에 포함된 Microsoft WebView2 Runtime을 사용합니다. 없으면 브라우저로 열지 묻습니다.
@@ -57,8 +57,8 @@ PeerSeat 창이나 메뉴에서 고른 기기는 PeerSeat.app에 포함된 PeerS
 
 - 시스템 단축키를 보내려면 **시스템 설정 → 개인정보 보호 및 보안 → 손쉬운 사용**에서 **PeerSeat Viewer**를 켜세요. PeerSeat의 권한과는 별개이며, 켜지 않아도 나머지 기능은 쓸 수 있습니다.
 - 그러면 원격 화면을 조작하는 동안 Command+Tab, Command+Space, Command+Q, Control+방향키가 원격 기기로 전달됩니다.
-- **Control+Option**을 함께 눌렀다 떼면 이 키들을 내 Mac에서 쓰고, 다시 누르면 원격 기기로 보냅니다.
-- **Control+Command+Q**(잠금)와 **Command+Option+Esc**(강제 종료)는 항상 내 Mac에서 동작합니다.
+- **Control+Option**을 함께 눌렀다 떼면 이 키들을 내 Mac에서 씁니다. 다른 창에 갔다가 뷰어로 돌아오거나, 원격 화면을 클릭하거나, Control+Option을 다시 누르면 원격 기기로 보냅니다.
+- **Control+Command+Q**(잠금)와 **Command+Option+Esc**(강제 종료)는 항상 내 Mac에서 동작합니다. **Control+Command+F**를 누르면 뷰어가 전체 화면이 됩니다.
 
 ### 해상도
 

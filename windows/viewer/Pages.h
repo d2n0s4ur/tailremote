@@ -31,6 +31,9 @@ inline constexpr wchar_t kBridge[] = LR"JS((() => {
   }
   for (const type of ['focus', 'blur']) window.addEventListener(type, () => setTimeout(sync));
   setInterval(sync, 250);
+  document.addEventListener('pointerdown', (e) => {
+    if (e.isTrusted && document.getElementById('stage')?.contains(e.target)) host.postMessage('resume');
+  }, true);
   let notice, noticeTimer;
   const showNotice = (text) => {
     // Inside #viewer, because only its children are visible in full screen.

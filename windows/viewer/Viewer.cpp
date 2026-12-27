@@ -196,14 +196,22 @@ void introduceKeys() {
     notice(suspendedUi ? Str::NoticeOff : Str::NoticeOn);
 }
 
+// The hook thread switches capture back on by itself when it starts; this is the visible part.
+bool resumeKeys() {
+    if (!std::exchange(suspendedUi, false)) return false;
+    updateTitle();
+    notice(Str::NoticeOn);
+    return true;
+}
+
 void updateCapture() {
     const bool want = active && !sessionLocked && stageFocused && probeFile.empty();
     if (want == capturing) return;
     capturing = want;
     hookWanted = want;
     PostThreadMessageW(hookThread, want ? TmStart : TmStop, 0, 0);
-    if (want) introduceKeys();
-    else post(L"{\"t\":\"release\"}");
+    if (!want) post(L"{\"t\":\"release\"}");
+    else if (!resumeKeys()) introduceKeys();
 }
 
 void sendKey(unsigned key, unsigned scan, unsigned flags) {
@@ -327,6 +335,8 @@ void onMessage(const std::wstring &source, const std::wstring &text) {
         stageFocused = text.back() == L'1' && !own;
         updateCapture();
         if (!probeFile.empty() && text.back() == L'1') probeKeys();
+    } else if (text == L"resume") { // clicked the remote screen
+        if (capturing && !own && resumeKeys()) PostThreadMessageW(hookThread, TmStart, 0, 0);
     } else if (own && text.rfind(L"open:", 0) == 0) {
         openRemote(text.substr(5));
     } else if (own && !probeFile.empty() && text.rfind(L"report:", 0) == 0) {

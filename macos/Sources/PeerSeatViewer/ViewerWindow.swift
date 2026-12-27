@@ -6,6 +6,12 @@ final class RemoteWindow: NSWindow {
     var menuFirst = true
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        // Control+Command+F, by position so that it works with any input source.
+        if event.type == .keyDown, event.keyCode == 3,
+           event.modifierFlags.intersection([.command, .control, .option, .shift]) == [.command, .control] {
+            if !event.isARepeat { toggleFullScreen(nil) }
+            return true
+        }
         if menuFirst, event.type == .keyDown, event.modifierFlags.contains(.command),
            !["c", "v", "x", "a"].contains(event.charactersIgnoringModifiers?.lowercased() ?? ""),
            NSApp.mainMenu?.performKeyEquivalent(with: event) == true {
@@ -39,6 +45,7 @@ final class ViewerWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
     private var titleObservation: NSKeyValueObservation?
 
     var onFocusChange: (() -> Void)?
+    var onStageClick: (() -> Void)?
     var onClose: ((ViewerWindow) -> Void)?
 
     override init() {
@@ -149,6 +156,7 @@ final class ViewerWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
         switch text {
         case "capture:1": setStageFocused(true)
         case "capture:0": setStageFocused(false)
+        case "resume": onStageClick?()
         case "fullscreen:1", "fullscreen:0":
             if window.styleMask.contains(.fullScreen) != (text == "fullscreen:1") { window.toggleFullScreen(nil) }
         default: break
