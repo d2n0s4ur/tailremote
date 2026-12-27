@@ -17,10 +17,11 @@
 
 - **Its own identity.** Separate app name, bundle ID, Windows service, settings, and packages, so it can be installed next to TailRemote. Only one can run at a time, because both use the same ports.
 - **No automatic installs.** PeerSeat tells you when a new version exists and opens the download page. It never downloads or runs an update by itself, and a remote viewer cannot start one.
+- **Viewer app for Windows.** It sends Win, Alt+Tab, and other system shortcuts to the remote device, which a browser cannot do.
 - **Optional connection password.** Set one for Tailscale connections in the PeerSeat window or with `peerseat password set`.
 - **No contact with TailRemote servers.** Translations are served by the host itself, and update checks go to this repository's GitHub releases.
 
-Planned: native viewer apps for Windows and macOS that capture system shortcuts (Win, Alt+Tab, Cmd+Tab).
+Planned: the same kind of viewer app for macOS.
 
 > [!WARNING]
 > No password is set by default. Until you set one, any device your tailnet lets reach port 7443 can control the host. You can also limit access with [Tailscale grants](https://tailscale.com/kb/1324/grants).
@@ -39,6 +40,16 @@ Then:
 
 1. Enable HTTPS certificates in the [Tailscale admin console](https://login.tailscale.com/admin/dns), or switch PeerSeat to **LAN / VPN** mode.
 2. On another device, open `https://<your-machine>.ts.net:7443` in a browser or scan the QR code in PeerSeat.
+
+### Viewer app (Windows)
+
+On Windows, devices you pick in the PeerSeat window open in PeerSeat Viewer. You can also start **PeerSeat Viewer** from the Start menu and type an address. Browsers still work, and are what other systems use.
+
+- Win, Alt+Tab, Alt+F4, Ctrl+Esc, and Print Screen go to the remote device while its screen has the focus.
+- Tap **Ctrl+Alt** and let go to use these keys on your own PC, and again to send them.
+- **Win+L** always locks your own PC. To lock the remote one, open **Stream → Lock remote PC**. It needs Remote Unlock on that PC, because you could not sign in again otherwise.
+
+The viewer uses the Microsoft WebView2 Runtime, which is part of Windows 11 and most Windows 10 PCs. Without it, it offers to open your browser.
 
 ### Connection password
 

@@ -102,6 +102,8 @@
   "panel.on": "Oui",
   "panel.sendCad": "Envoyer Ctrl+Alt+Suppr",
   "sas.requiresUnlock": "Activez le déverrouillage à distance dans l’app Windows PeerSeat pour envoyer Ctrl+Alt+Suppr.",
+  "panel.lockHost": "Verrouiller le PC distant",
+  "lock.requiresUnlock": "Activez d’abord le déverrouillage à distance dans l’app Windows PeerSeat. Sinon, vous ne pourriez pas déverrouiller le PC d’ici.",
   "panel.advanced": "Avancé et diagnostics",
   "panel.hdr": "HDR",
   "panel.swapCtrlCmd": "Inverser Ctrl / Cmd",

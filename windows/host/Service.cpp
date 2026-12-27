@@ -389,6 +389,13 @@ bool triggerRemoteSas() {
     return SetEvent(evt) != FALSE;
 }
 
+bool lockForRemote() {
+    WinHandle remoteUnlock{OpenEventW(EVENT_MODIFY_STATE, FALSE, kSasEventName)};
+    if (!remoteUnlock) return false;
+    syncThreadInputDesktop();
+    return LockWorkStation() != FALSE;
+}
+
 bool serviceInstalled() {
     ScHandle scm{OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT)};
     if (!scm) return false;

@@ -33,7 +33,9 @@ inline std::wstring normalizeAddress(std::wstring text) {
         std::wstring host = text.substr(0, slash);
         while (!host.empty() && host.back() == L'.') host.pop_back();
         if (host.find(L':') == std::wstring::npos) host += L":7443";
-        text = L"https://" + host + (slash == std::wstring::npos ? L"" : text.substr(slash));
+        // LAN / VPN mode is plain HTTP; 7444 is its default port.
+        const bool lan = host.size() > 5 && host.compare(host.size() - 5, 5, L":7444") == 0;
+        text = (lan ? L"http://" : L"https://") + host + (slash == std::wstring::npos ? L"" : text.substr(slash));
     }
     return originOf(text).empty() ? std::wstring{} : text;
 }

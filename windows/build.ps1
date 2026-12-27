@@ -5,8 +5,7 @@ param(
     [string]$Cache=(Join-Path $env:LOCALAPPDATA 'TailRemoteBuild'),
     [switch]$Tests,
     [switch]$UnitTests,
-    [switch]$HttpTests,
-    [switch]$Viewer
+    [switch]$HttpTests
 )
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
@@ -15,23 +14,20 @@ $Cache=(Resolve-Path $Cache).Path
 
 & "$root/tailrtc/scripts/build_mbedtls_min.ps1" -Architecture $Architecture | Out-Host
 
-$webview2=''
-if($Viewer){
-    $webview2Version='1.0.4443.33'
-    $webview2Hash='a570cb0767db31c525040c4f889aa32cedbd71ff92d5fc2e0e98b85f9530d44b'
-    $webview2="$Cache/webview2-$webview2Version"
-    if(!(Test-Path -LiteralPath "$webview2/build/native/include/WebView2.h")){
-        $package="$Cache/webview2-$webview2Version.zip"
-        Invoke-WebRequest -UseBasicParsing "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/$webview2Version/microsoft.web.webview2.$webview2Version.nupkg" -OutFile $package
-        if((Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash -ne $webview2Hash){
-            Remove-Item -LiteralPath $package -Force
-            throw 'WebView2 package SHA-256 mismatch'
-        }
-        Expand-Archive -LiteralPath $package -DestinationPath $webview2 -Force
+$webview2Version='1.0.4443.33'
+$webview2Hash='a570cb0767db31c525040c4f889aa32cedbd71ff92d5fc2e0e98b85f9530d44b'
+$webview2="$Cache/webview2-$webview2Version"
+if(!(Test-Path -LiteralPath "$webview2/build/native/include/WebView2.h")){
+    $package="$Cache/webview2-$webview2Version.zip"
+    Invoke-WebRequest -UseBasicParsing "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/$webview2Version/microsoft.web.webview2.$webview2Version.nupkg" -OutFile $package
+    if((Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash -ne $webview2Hash){
         Remove-Item -LiteralPath $package -Force
+        throw 'WebView2 package SHA-256 mismatch'
     }
-    $webview2=$webview2 -replace '\\','/'
+    Expand-Archive -LiteralPath $package -DestinationPath $webview2 -Force
+    Remove-Item -LiteralPath $package -Force
 }
+$webview2=$webview2 -replace '\\','/'
 
 $build="$Cache/build-$Architecture"
 $platform='x64'

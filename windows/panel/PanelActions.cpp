@@ -383,6 +383,17 @@ void showPeers(std::optional<std::vector<Peer>> &result, bool complete) {
     render(changed);
 }
 
+// The bundled viewer also sends Win, Alt+Tab and similar keys. It offers the browser itself if it cannot run.
+static bool openInViewer(const std::wstring &url) {
+    wchar_t self[MAX_PATH]{};
+    const DWORD n = GetModuleFileNameW(nullptr, self, MAX_PATH);
+    if (n == 0 || n >= MAX_PATH) return false;
+    const auto viewer = tv::fs::join(tv::fs::parentPath(self), L"PeerSeat.Viewer.exe");
+    if (!tv::fs::isRegularFile(viewer)) return false;
+    const std::wstring arg = L"\"" + url + L"\"";
+    return (INT_PTR)ShellExecuteW(window, L"open", viewer.c_str(), arg.c_str(), nullptr, SW_SHOWNORMAL) > 32;
+}
+
 bool openUrl(const std::wstring &url, bool appMode) {
     const std::wstring defaultExe = queryDefaultHttpsExe();
     if (appMode) {
@@ -423,7 +434,7 @@ void connectPeer(size_t i) {
         return;
     }
     auto url = L"https://" + peers[i].dns + L":7443";
-    if (openUrl(url, /*appMode=*/true)) {
+    if (openInViewer(url) || openUrl(url, /*appMode=*/true)) {
         armCooldown(3000);
     } else {
         MessageBoxW(window, T(tv::i18n::Key::ErrOpenBrowser).c_str(), T(tv::i18n::Key::AppTitle).c_str(),

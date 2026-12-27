@@ -17,10 +17,11 @@
 
 - **별도의 앱입니다.** 앱 이름, 번들 ID, Windows 서비스, 설정, 패키지가 모두 분리되어 TailRemote와 함께 설치할 수 있습니다. 다만 같은 포트를 쓰므로 동시에 실행할 수는 없습니다.
 - **업데이트를 자동으로 설치하지 않습니다.** 새 버전이 나오면 알려 주고 다운로드 페이지를 엽니다. 스스로 내려받거나 실행하지 않으며, 원격 뷰어에서도 설치를 시작할 수 없습니다.
+- **Windows용 전용 뷰어가 있습니다.** 브라우저로는 보낼 수 없는 Win, Alt+Tab 같은 시스템 단축키를 원격 기기로 전달합니다.
 - **연결 비밀번호를 설정할 수 있습니다.** Tailscale 연결에 쓸 비밀번호를 PeerSeat 창이나 `peerseat password set`으로 설정합니다. 선택 사항입니다.
 - **TailRemote 서버에 접속하지 않습니다.** 번역은 호스트가 직접 제공하고, 업데이트는 이 저장소의 GitHub 릴리스에서 확인합니다.
 
-예정: 시스템 단축키(Win, Alt+Tab, Cmd+Tab)를 전달하는 Windows·macOS 전용 뷰어.
+예정: macOS용 전용 뷰어.
 
 > [!WARNING]
 > 처음에는 비밀번호가 설정되어 있지 않습니다. 설정하기 전에는 tailnet에서 7443 포트에 접근할 수 있는 모든 기기가 호스트를 조작할 수 있습니다. [Tailscale grants](https://tailscale.com/kb/1324/grants)로 접근을 제한할 수도 있습니다.
@@ -39,6 +40,16 @@
 
 1. [Tailscale 관리 콘솔](https://login.tailscale.com/admin/dns)에서 HTTPS 인증서를 켜거나, PeerSeat를 **LAN / VPN** 모드로 바꿉니다.
 2. 다른 기기의 브라우저에서 `https://<컴퓨터 이름>.ts.net:7443`을 열거나 PeerSeat의 QR 코드를 스캔합니다.
+
+### 전용 뷰어 (Windows)
+
+Windows에서는 PeerSeat 창에서 고른 기기가 PeerSeat Viewer로 열립니다. 시작 메뉴에서 **PeerSeat Viewer**를 열고 주소를 직접 입력해도 됩니다. 브라우저 접속도 그대로 쓸 수 있고, 다른 시스템에서는 브라우저를 사용합니다.
+
+- 원격 화면을 조작하는 동안 Win, Alt+Tab, Alt+F4, Ctrl+Esc, Print Screen이 원격 기기로 전달됩니다.
+- **Ctrl+Alt**를 짧게 눌렀다 떼면 이 키들을 내 PC에서 쓰고, 다시 누르면 원격 기기로 보냅니다.
+- **Win+L**은 항상 내 PC를 잠급니다. 원격 PC는 **스트림 → 원격 PC 잠그기**로 잠급니다. 잠근 뒤 다시 로그인할 수 있도록, 그 PC에 원격 잠금 해제가 켜져 있어야 합니다.
+
+뷰어는 Windows 11과 대부분의 Windows 10에 포함된 Microsoft WebView2 Runtime을 사용합니다. 없으면 브라우저로 열지 묻습니다.
 
 ### 연결 비밀번호
 

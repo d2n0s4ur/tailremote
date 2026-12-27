@@ -529,8 +529,9 @@ test('inputSender encodes binary text (0x07) and magnify (0x08), and decodeHostM
     files: [{ size: 4096, token: 'tok1', name: 'a.png' }],
   });
 
-  assert.deepEqual(decodeHostMessage(new Uint8Array([0x14, 0])), { type: 'sas-result', ok: false });
-  assert.deepEqual(decodeHostMessage(new Uint8Array([0x14, 1])), { type: 'sas-result', ok: true });
+  assert.deepEqual(decodeHostMessage(new Uint8Array([0x14, 0])), { type: 'sas-result', ok: false, lock: false });
+  assert.deepEqual(decodeHostMessage(new Uint8Array([0x14, 2])), { type: 'sas-result', ok: false, lock: true });
+  assert.deepEqual(decodeHostMessage(new Uint8Array([0x14, 1])), { type: 'sas-result', ok: true, lock: false });
   assert.deepEqual(decodeHostMessage(new Uint8Array([0x15])), { type: 'clipboard-rich' });
 
   const av = new TextEncoder().encode('2.4.0');
@@ -585,6 +586,8 @@ test('inputSender sends plain ASCII sas over reliable channel and flushes pendin
   // Direct SAS sends exact ASCII token on reliable channel only.
   assert.equal(send({ type: 'sas' }), true);
   assert.deepEqual(relFrames, ['sas']);
+  assert.equal(send({ type: 'lock' }), true);
+  assert.deepEqual(relFrames.splice(1), ['lock']);
   assert.equal(unrelFrames.length, 0);
 
   // Pending hover move flushes reliably before SAS and cancels tail-settle timer.

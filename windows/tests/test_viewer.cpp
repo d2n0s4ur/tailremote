@@ -1,5 +1,6 @@
 #include "../viewer/Address.h"
 #include "../viewer/KeyCapture.h"
+#include "../viewer/Strings.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -124,6 +125,7 @@ int main() {
     CHECK(normalizeAddress(L" my-pc.tail1.ts.net. ") == L"https://my-pc.tail1.ts.net:7443");
     CHECK(normalizeAddress(L"my-pc.ts.net:8443/x") == L"https://my-pc.ts.net:8443/x");
     CHECK(normalizeAddress(L"http://192.168.0.5:7444/") == L"http://192.168.0.5:7444/");
+    CHECK(normalizeAddress(L"192.168.0.5:7444") == L"http://192.168.0.5:7444");
     CHECK(normalizeAddress(L"").empty() && normalizeAddress(L"file:///c:/x").empty());
     CHECK(normalizeAddress(L"javascript://x").empty() && normalizeAddress(L"https://a b/").empty());
     CHECK(originOf(L"HTTPS://Pc.ts.net:7443/a?b") == L"https://pc.ts.net:7443");
@@ -131,5 +133,10 @@ int main() {
     CHECK(originOf(L"https://pc.ts.net@evil.example/").empty());
     CHECK(originOf(L"https://pc.ts.net\\@evil.example/") == L"https://pc.ts.net");
     CHECK(originOf(L"about:blank").empty());
+    for (const auto &row : kStrings)
+        for (const wchar_t *text : row) CHECK(text && *text && !std::wcspbrk(text, L"'\"\\&<\n"));
+    CHECK(languageIndex(L"en-US") == 0 && languageIndex(L"ko-KR") == 4 && languageIndex(L"pt-BR") == 8);
+    CHECK(languageIndex(L"zh-CN") == 1 && languageIndex(L"zh-TW") == 2 && languageIndex(L"zh-Hant-HK") == 2);
+    CHECK(languageIndex(L"it-IT") == 0 && languageIndex(nullptr) == 0);
     std::puts("PASS viewer");
 }

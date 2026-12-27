@@ -102,6 +102,8 @@
   "panel.on": "Ein",
   "panel.sendCad": "Strg+Alt+Entf senden",
   "sas.requiresUnlock": "Aktiviere „Fernentsperrung“ in der Windows-App von PeerSeat, um Strg+Alt+Entf zu senden.",
+  "panel.lockHost": "Entfernten PC sperren",
+  "lock.requiresUnlock": "Aktiviere zuerst „Fernentsperrung“ in der Windows-App von PeerSeat. Sonst lässt sich der PC von hier aus nicht entsperren.",
   "panel.advanced": "Erweitert & Diagnose",
   "panel.hdr": "HDR",
   "panel.swapCtrlCmd": "Strg / Cmd tauschen",

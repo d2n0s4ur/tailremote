@@ -102,6 +102,8 @@
   "panel.on": "オン",
   "panel.sendCad": "Ctrl+Alt+Del を送信",
   "sas.requiresUnlock": "Ctrl+Alt+Del を送信するには、Windows 版 PeerSeat アプリでリモートロック解除を有効にしてください。",
+  "panel.lockHost": "リモート PC をロック",
+  "lock.requiresUnlock": "先に Windows 版 PeerSeat アプリでリモートロック解除を有効にしてください。無効のままでは、ここから PC のロックを解除できません。",
   "panel.advanced": "詳細と診断",
   "panel.hdr": "HDR",
   "panel.swapCtrlCmd": "Ctrl / Cmd を入替",

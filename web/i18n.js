@@ -1,4 +1,4 @@
-export const I18N_VERSION = '5662aed36a77';
+export const I18N_VERSION = '051ad3a3f89d';
 
 export const SUPPORTED_LOCALES = [
   'en',
@@ -121,6 +121,8 @@ const EN_DICT = {
   "panel.on": "On",
   "panel.sendCad": "Send Ctrl+Alt+Del",
   "sas.requiresUnlock": "Enable Remote Unlock in the Windows PeerSeat app to send Ctrl+Alt+Del.",
+  "panel.lockHost": "Lock remote PC",
+  "lock.requiresUnlock": "Enable Remote Unlock in the Windows PeerSeat app first. Without it you could not unlock the PC from here.",
   "panel.advanced": "Advanced & diagnostics",
   "panel.hdr": "HDR",
   "panel.swapCtrlCmd": "Swap Ctrl / Cmd",

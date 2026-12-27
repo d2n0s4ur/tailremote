@@ -102,6 +102,8 @@
   "panel.on": "Ligado",
   "panel.sendCad": "Enviar Ctrl+Alt+Del",
   "sas.requiresUnlock": "Ative o Desbloqueio Remoto no app PeerSeat para Windows para enviar Ctrl+Alt+Del.",
+  "panel.lockHost": "Bloquear PC remoto",
+  "lock.requiresUnlock": "Ative primeiro o Desbloqueio Remoto no app PeerSeat para Windows. Sem ele, você não conseguiria desbloquear o PC daqui.",
   "panel.advanced": "Avançado e diagnóstico",
   "panel.hdr": "HDR",
   "panel.swapCtrlCmd": "Trocar Ctrl / Cmd",

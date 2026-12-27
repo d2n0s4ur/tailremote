@@ -671,6 +671,10 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     releaseAll();
     return transmit({ type: 'sas' });
   }
+  function lockHost() {
+    releaseAll();
+    return transmit({ type: 'lock' });
+  }
   setReliableChannelCloseHandler(() => releaseAll(false));
   // Release device state on deactivation.
   window.addEventListener('blur', () => releaseAll());
@@ -688,6 +692,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
   return {
     releaseAll,
     sendSas,
+    lockHost,
     openSoftKeyboard,
     closeSoftKeyboard,
     isSoftKeyboardOpen,

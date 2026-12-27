@@ -31,7 +31,25 @@ inline constexpr wchar_t kBridge[] = LR"JS((() => {
   }
   for (const type of ['focus', 'blur']) window.addEventListener(type, () => setTimeout(sync));
   setInterval(sync, 250);
+  let notice, noticeTimer;
+  const showNotice = (text) => {
+    // Inside #viewer, because only its children are visible in full screen.
+    if (!notice?.isConnected) {
+      notice = document.createElement('div');
+      notice.setAttribute('role', 'status');
+      Object.assign(notice.style, { position: 'absolute', left: '50%', bottom: '12%', transform: 'translateX(-50%)',
+        zIndex: '2147483647', padding: '10px 18px', borderRadius: '10px', background: 'rgba(20,20,24,.88)', color: '#fff',
+        font: '14px/1.4 "Segoe UI", "Malgun Gothic", sans-serif', textAlign: 'center', whiteSpace: 'pre-line',
+        maxWidth: '80%', border: '1px solid rgba(255,255,255,.25)', pointerEvents: 'none' });
+      (document.getElementById('viewer') || document.body).append(notice);
+    }
+    notice.textContent = text;
+    notice.hidden = false;
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => { notice.hidden = true; }, 3500);
+  };
   host.addEventListener('message', ({ data }) => {
+    if (data?.t === 'notice') { showNotice(String(data.text)); return; }
     if (data?.t === 'release') { window.dispatchEvent(new Event('blur')); return; }
     if (data?.t !== 'key') return;
     const node = target();
@@ -48,29 +66,25 @@ inline constexpr wchar_t kBridge[] = LR"JS((() => {
   });
 })();)JS";
 
+// {{Name}} is replaced with Str::Name. "#offline=<address>" shows why the viewer came back here.
 inline constexpr char kStartPage[] = R"HTML(<!doctype html><meta charset="utf-8"><title>PeerSeat Viewer</title>
 <style>
-  :root { color-scheme: light dark; font: 15px/1.5 "Segoe UI", "Malgun Gothic", sans-serif }
-  body { max-width: 30rem; margin: 18vh auto 0; padding: 0 1.5rem }
+  :root { color-scheme: light dark; font: 15px/1.5 "Segoe UI", "Malgun Gothic", "Yu Gothic UI", "Microsoft YaHei", sans-serif }
+  body { max-width: 32rem; margin: 18vh auto 0; padding: 0 1.5rem }
   h1 { font-size: 1.4rem; margin: 0 0 1rem } form { display: flex; gap: .5rem }
   input { flex: 1; min-width: 0; font: inherit; padding: .5rem .7rem } button { font: inherit; padding: .5rem 1rem }
-  p { opacity: .8 } #error { color: #d33; min-height: 1.5em }
+  p { opacity: .8 } #error { color: light-dark(#b3261e, #ff8a80); opacity: 1; min-height: 1.5em }
 </style>
-<h1 id="title">Connect to a device</h1>
-<form><input id="address" autofocus spellcheck="false" placeholder="my-pc.example.ts.net"><button id="go">Connect</button></form>
-<p id="error" role="alert"></p><p id="help">Win, Alt+Tab and other system keys go to the remote device. Press Ctrl+Alt together and let go to switch this off or on. Win+L always locks this PC.</p>
+<h1>{{Title}}</h1>
+<form><input id="address" aria-label="{{Title}}" aria-describedby="error" autofocus spellcheck="false" placeholder="my-pc.example.ts.net"><button>{{Connect}}</button></form>
+<p id="error" role="alert"></p><p>{{Help}}</p>
 <script>
   const $ = (id) => document.getElementById(id);
-  let invalid = 'Enter a device address such as my-pc.example.ts.net.';
-  if (navigator.language.startsWith('ko')) {
-    document.documentElement.lang = 'ko';
-    $('title').textContent = '기기에 연결'; $('go').textContent = '연결';
-    $('help').textContent = 'Win, Alt+Tab 같은 시스템 키가 원격 기기로 전달됩니다. Ctrl+Alt를 함께 눌렀다 떼면 이 기능을 끄거나 켤 수 있습니다. Win+L은 항상 이 PC를 잠급니다.';
-    invalid = 'my-pc.example.ts.net 같은 기기 주소를 입력하세요.';
-  }
-  $('address').value = localStorage.getItem('address') || '';
+  const offline = location.hash.startsWith('#offline=') ? decodeURIComponent(location.hash.slice(9)) : '';
+  $('address').value = offline || localStorage.getItem('address') || '';
   $('address').select();
-  chrome.webview.addEventListener('message', (e) => { if (e.data?.t === 'invalid') $('error').textContent = invalid; });
+  if (offline) $('error').textContent = '{{Offline}}';
+  chrome.webview.addEventListener('message', (e) => { if (e.data?.t === 'invalid') $('error').textContent = '{{Invalid}}'; });
   document.querySelector('form').onsubmit = (e) => {
     e.preventDefault(); $('error').textContent = '';
     localStorage.setItem('address', $('address').value.trim());

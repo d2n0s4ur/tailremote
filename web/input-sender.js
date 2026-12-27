@@ -77,7 +77,7 @@ export function decodeHostMessage(data) {
   }
   if (op === BIN_SAS_RESULT) {
     if (len < 2) return null;
-    return { type: 'sas-result', ok: bytes[1] !== 0 };
+    return { type: 'sas-result', ok: bytes[1] === 1, lock: bytes[1] === 2 };
   }
   if (op === BIN_CLIPBOARD_RICH) {
     return { type: 'clipboard-rich' };
@@ -577,10 +577,10 @@ export function inputSender(channel, mouseChannel) {
         new Uint8Array(buf, 3).set(encoded);
         channel.send(buf);
       }
-    } else if (event.type === 'sas') {
+    } else if (event.type === 'sas' || event.type === 'lock') {
       flushMoveReliable();
       flushWheel(true);
-      channel.send('sas');
+      channel.send(event.type);
     }
     return true;
   };

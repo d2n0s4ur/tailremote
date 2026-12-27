@@ -102,6 +102,8 @@
   "panel.on": "開",
   "panel.sendCad": "傳送 Ctrl+Alt+Del",
   "sas.requiresUnlock": "請在 Windows 端 PeerSeat 應用程式中開啟「遠端解鎖」以傳送 Ctrl+Alt+Del。",
+  "panel.lockHost": "鎖定遠端電腦",
+  "lock.requiresUnlock": "請先在 Windows 端 PeerSeat 應用程式中開啟「遠端解鎖」，否則無法從這裡解鎖該電腦。",
   "panel.advanced": "進階與診斷",
   "panel.hdr": "HDR",
   "panel.swapCtrlCmd": "互換 Ctrl / Cmd",

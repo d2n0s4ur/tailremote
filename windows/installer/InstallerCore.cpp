@@ -182,11 +182,12 @@ static void updateSystemPath(const std::wstring &dir, bool add) {
     RegCloseKey(key);
 }
 
-static void createShortcutAt(const KNOWNFOLDERID &folderId, const std::wstring &targetExe) {
+static void createShortcutAt(const KNOWNFOLDERID &folderId, const std::wstring &targetExe,
+                             const wchar_t *name = L"PeerSeat.lnk") {
     PWSTR folder = nullptr;
     if (FAILED(SHGetKnownFolderPath(folderId, 0, nullptr, &folder)) || !folder)
         return;
-    auto linkPath = fs::join(folder, L"PeerSeat.lnk");
+    auto linkPath = fs::join(folder, name);
     CoTaskMemFree(folder);
 
     ComPtr<IShellLinkW> link;
@@ -202,10 +203,10 @@ static void createShortcutAt(const KNOWNFOLDERID &folderId, const std::wstring &
     }
 }
 
-static void removeShortcutAt(const KNOWNFOLDERID &folderId) {
+static void removeShortcutAt(const KNOWNFOLDERID &folderId, const wchar_t *name = L"PeerSeat.lnk") {
     PWSTR folder = nullptr;
     if (SUCCEEDED(SHGetKnownFolderPath(folderId, 0, nullptr, &folder)) && folder) {
-        fs::removePath(fs::join(folder, L"PeerSeat.lnk"));
+        fs::removePath(fs::join(folder, name));
         CoTaskMemFree(folder);
     }
 }
@@ -220,6 +221,7 @@ static void createDesktopShortcut(const std::wstring &targetExe) {
 
 static void removeShortcuts() {
     removeShortcutAt(FOLDERID_CommonPrograms);
+    removeShortcutAt(FOLDERID_CommonPrograms, L"PeerSeat Viewer.lnk");
     removeShortcutAt(FOLDERID_PublicDesktop);
     removeShortcutAt(FOLDERID_Desktop);
 }
@@ -255,6 +257,7 @@ static void stopRunningInstances() {
             do {
                 if (pe.th32ProcessID == selfPid || (gSetupUiPid && pe.th32ProcessID == gSetupUiPid)) continue;
                 if (_wcsicmp(pe.szExeFile, L"PeerSeat.Panel.exe") == 0 ||
+                    _wcsicmp(pe.szExeFile, L"PeerSeat.Viewer.exe") == 0 ||
                     _wcsicmp(pe.szExeFile, L"PeerSeat.exe") == 0) {
                     if (HANDLE proc = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, pe.th32ProcessID)) {
                         TerminateProcess(proc, 1);
@@ -505,6 +508,7 @@ bool performInstall(const std::wstring &targetDirStr, bool installService, bool 
 
     // Start Menu shortcut (always) + optional Desktop shortcut & system PATH
     createStartMenuShortcut(hostExe);
+    createShortcutAt(FOLDERID_CommonPrograms, fs::join(targetDir, L"PeerSeat.Viewer.exe"), L"PeerSeat Viewer.lnk");
     if (desktopShortcut) createDesktopShortcut(hostExe);
     updateSystemPath(targetDir, true);
 
@@ -596,7 +600,7 @@ bool performUninstall(std::wstring &errOut, uint32_t *codeOut) {
         } else {
             // Fallback for legacy installs predating install-manifest.txt
             relFiles = {
-                L"PeerSeat.exe", L"peerseat.com", L"LICENSE", L"THIRD_PARTY_LICENSES.md",
+                L"PeerSeat.exe", L"PeerSeat.Viewer.exe", L"peerseat.com", L"LICENSE", L"THIRD_PARTY_LICENSES.md",
                 L"Uninstall.exe", L"install-manifest.txt",
             };
             auto webDir = fs::join(targetDir, L"Web");

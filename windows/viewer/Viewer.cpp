@@ -29,6 +29,7 @@
 #include "Address.h"
 #include "KeyCapture.h"
 #include "Pages.h"
+#include "Strings.h"
 
 using namespace viewer;
 
@@ -40,7 +41,8 @@ constexpr wchar_t kRuntimeUrl[] = L"https://developer.microsoft.com/microsoft-ed
 
 enum : UINT { WmKey = WM_APP + 1, WmToggled = WM_APP + 2, WmReleaseAll = WM_APP + 3 };      // hook thread -> window
 enum : UINT { TmStart = WM_APP + 10, TmStop = WM_APP + 11 };      // window -> hook thread
-constexpr UINT_PTR CmdInfo = 0x110; // system menu
+constexpr UINT_PTR CmdInfo = 0x110, CmdBrowser = 0x120; // system menu
+constexpr wchar_t kSettingsKey[] = L"Software\\PeerSeat\\Viewer";
 enum : UINT_PTR { TimerProbe = 1 };
 
 template <class T> class Com {
@@ -104,8 +106,21 @@ bool active = false, sessionLocked = false, stageFocused = false, capturing = fa
 WINDOWPLACEMENT savedPlacement{sizeof(WINDOWPLACEMENT)};
 unsigned capturedCount = 0;
 
-bool korean() { return PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_KOREAN; }
-const wchar_t *tr(const wchar_t *en, const wchar_t *ko) { return korean() ? ko : en; }
+const wchar_t *tr(Str s) {
+    static const int language = [] {
+        wchar_t name[LOCALE_NAME_MAX_LENGTH]{};
+        LCIDToLocaleName(MAKELCID(GetUserDefaultUILanguage(), SORT_DEFAULT), name, LOCALE_NAME_MAX_LENGTH, 0);
+        return languageIndex(name);
+    }();
+    return kStrings[int(s)][language];
+}
+
+std::string utf8(const std::wstring &text) {
+    const int n = WideCharToMultiByte(CP_UTF8, 0, text.c_str(), int(text.size()), nullptr, 0, nullptr, nullptr);
+    std::string out(size_t(n), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, text.c_str(), int(text.size()), out.data(), n, nullptr, nullptr);
+    return out;
+}
 
 // ---- Hook thread -------------------------------------------------------------------------------
 // The hook only exists while the remote screen has the keyboard, so nothing is seen otherwise.
@@ -157,12 +172,29 @@ void hookLoop(HANDLE ready) {
 // ---- Window ------------------------------------------------------------------------------------
 
 void updateTitle() {
-    std::wstring t = pageTitle.empty() ? L"PeerSeat Viewer" : pageTitle + L" - PeerSeat Viewer";
-    if (suspendedUi) t += tr(L" [system keys: this PC]", L" [시스템 키: 이 PC]");
+    // The remote page's title is "<device> · PeerSeat"; the app window looks for that start.
+    std::wstring t = pageTitle.empty() ? L"PeerSeat Viewer" : pageTitle + L" Viewer";
+    if (suspendedUi) t += std::wstring(L" [") + tr(Str::KeysHere) + L"]";
     SetWindowTextW(window, t.c_str());
 }
 
 void post(const std::wstring &json) { if (webview) webview->PostWebMessageAsJson(json.c_str()); }
+
+void notice(Str text) {
+    post(std::wstring(L"{\"t\":\"notice\",\"text\":\"") + tr(text) + L"\\n" + tr(Str::NoticeHint) + L"\"}");
+}
+
+// The first few connections explain the switch key; after that only switching shows it.
+void introduceKeys() {
+    static bool done = false;
+    if (std::exchange(done, true)) return;
+    DWORD shown = 0, size = sizeof(shown);
+    RegGetValueW(HKEY_CURRENT_USER, kSettingsKey, L"HintShown", RRF_RT_REG_DWORD, nullptr, &shown, &size);
+    if (shown >= 3) return;
+    ++shown;
+    RegSetKeyValueW(HKEY_CURRENT_USER, kSettingsKey, L"HintShown", REG_DWORD, &shown, sizeof(shown));
+    notice(suspendedUi ? Str::NoticeOff : Str::NoticeOn);
+}
 
 void updateCapture() {
     const bool want = active && !sessionLocked && stageFocused && probeFile.empty();
@@ -170,7 +202,8 @@ void updateCapture() {
     capturing = want;
     hookWanted = want;
     PostThreadMessageW(hookThread, want ? TmStart : TmStop, 0, 0);
-    if (!want) post(L"{\"t\":\"release\"}");
+    if (want) introduceKeys();
+    else post(L"{\"t\":\"release\"}");
 }
 
 void sendKey(unsigned key, unsigned scan, unsigned flags) {
@@ -213,8 +246,30 @@ void openExternally(const std::wstring &url) {
     if (!originOf(url).empty()) ShellExecuteW(window, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 }
 
-void fail(const wchar_t *en, const wchar_t *ko, const std::wstring &url) {
-    if (probeFile.empty() && MessageBoxW(window, tr(en, ko), L"PeerSeat Viewer", MB_ICONWARNING | MB_OKCANCEL) == IDOK)
+void saveWindow() {
+    WINDOWPLACEMENT p{sizeof(p)};
+    if (fullscreen) p = savedPlacement;
+    else if (!GetWindowPlacement(window, &p)) return;
+    RegSetKeyValueW(HKEY_CURRENT_USER, kSettingsKey, L"Window", REG_BINARY, &p, sizeof(p));
+}
+
+void showWindow(int show) {
+    WINDOWPLACEMENT p{};
+    DWORD size = sizeof(p);
+    if (RegGetValueW(HKEY_CURRENT_USER, kSettingsKey, L"Window", RRF_RT_REG_BINARY, nullptr, &p, &size) == ERROR_SUCCESS &&
+        size == sizeof(p) && p.length == sizeof(p)) {
+        p.flags = 0;
+        p.showCmd = p.showCmd == SW_SHOWMAXIMIZED ? SW_SHOWMAXIMIZED : UINT(show);
+        if (SetWindowPlacement(window, &p)) return; // Windows moves it back onto a connected display
+    }
+    const UINT dpi = GetDpiForWindow(window);
+    SetWindowPos(window, nullptr, 0, 0, MulDiv(1280, int(dpi), 96), MulDiv(800, int(dpi), 96),
+                 SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    ShowWindow(window, show);
+}
+
+void fail(Str text, const std::wstring &url) {
+    if (probeFile.empty() && MessageBoxW(window, tr(text), L"PeerSeat Viewer", MB_ICONWARNING | MB_OKCANCEL) == IDOK)
         openExternally(url);
     DestroyWindow(window);
 }
@@ -230,18 +285,16 @@ void openRemote(const std::wstring &text) {
 void showInfo() {
     std::wstring s = L"WebView2 " + runtimeVersion + L"\n";
     s += allowedOrigin + L"\n\n";
-    s += tr(L"System keys sent this session: ", L"이번 실행에서 전달한 시스템 키: ") + std::to_wstring(capturedCount);
+    s += tr(Str::KeysSent) + std::to_wstring(capturedCount);
     MessageBoxW(window, s.c_str(), L"PeerSeat Viewer", MB_OK);
 }
 
 void writeReport(const std::wstring &text) {
-    const int n = WideCharToMultiByte(CP_UTF8, 0, text.c_str(), int(text.size()), nullptr, 0, nullptr, nullptr);
-    std::string utf8(size_t(n), '\0');
-    WideCharToMultiByte(CP_UTF8, 0, text.c_str(), int(text.size()), utf8.data(), n, nullptr, nullptr);
+    const std::string bytes = utf8(text);
     HANDLE f = CreateFileW(probeFile.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
     if (f == INVALID_HANDLE_VALUE) return;
     DWORD done = 0;
-    WriteFile(f, utf8.data(), DWORD(utf8.size()), &done, nullptr);
+    WriteFile(f, bytes.data(), DWORD(bytes.size()), &done, nullptr);
     CloseHandle(f);
 }
 
@@ -256,6 +309,15 @@ void probeKeys() {
         if (d.verdict == Verdict::Capture)
             sendKey(k.key, k.scan, d.mods | (k.down ? 0x10 : 0) | (d.repeat ? 0x20 : 0) | k.ext);
     }
+}
+
+std::string startPage() {
+    std::string page = kStartPage;
+    const std::pair<const char *, Str> names[] = {{"{{Title}}", Str::Title}, {"{{Connect}}", Str::Connect},
+        {"{{Help}}", Str::Help}, {"{{Offline}}", Str::Offline}, {"{{Invalid}}", Str::Invalid}};
+    for (const auto &[name, text] : names)
+        for (size_t at; (at = page.find(name)) != std::string::npos;) page.replace(at, strlen(name), utf8(tr(text)));
+    return page;
 }
 
 void onMessage(const std::wstring &source, const std::wstring &text) {
@@ -306,6 +368,18 @@ void configure() {
             BOOL user = FALSE;
             if (SUCCEEDED(args->get_IsUserInitiated(&user)) && user) openExternally(uri.str());
         }).get(), &token);
+    webview->add_NavigationCompleted(callback<ICoreWebView2NavigationCompletedEventHandler>(
+        [](ICoreWebView2 *sender, ICoreWebView2NavigationCompletedEventArgs *args) {
+            BOOL ok = TRUE;
+            COREWEBVIEW2_WEB_ERROR_STATUS status{};
+            args->get_IsSuccess(&ok);
+            args->get_WebErrorStatus(&status);
+            TaskString uri;
+            sender->get_Source(&uri.p);
+            // Cancelled: a blocked outside link, or a newer navigation has replaced this one.
+            if (ok || status == COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED || originOf(uri.str()) != allowedOrigin) return;
+            sender->Navigate((std::wstring(kOwnOrigin) + L"/#offline=" + allowedOrigin).c_str());
+        }).get(), &token);
     webview->add_NewWindowRequested(callback<ICoreWebView2NewWindowRequestedEventHandler>(
         [](ICoreWebView2 *, ICoreWebView2NewWindowRequestedEventArgs *args) {
             TaskString uri;
@@ -349,16 +423,15 @@ void configure() {
             if (page) lastCrash = now;
             if (page && !again) sender->Reload();
             else if (page || kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED)
-                fail(L"The viewer stopped working. Open this device in your browser instead?",
-                     L"뷰어가 멈췄습니다. 대신 브라우저에서 이 기기를 열까요?", targetUrl);
+                fail(Str::Crashed, targetUrl);
         }).get(), &token);
 
     webview->AddWebResourceRequestedFilter((std::wstring(kOwnOrigin) + L"/*").c_str(), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
     webview->add_WebResourceRequested(callback<ICoreWebView2WebResourceRequestedEventHandler>(
         [](ICoreWebView2 *, ICoreWebView2WebResourceRequestedEventArgs *args) {
-            const char *html = probeFile.empty() ? kStartPage : kProbePage;
+            const std::string html = probeFile.empty() ? startPage() : kProbePage;
             Com<IStream> body;
-            *body.out() = SHCreateMemStream(reinterpret_cast<const BYTE *>(html), UINT(strlen(html)));
+            *body.out() = SHCreateMemStream(reinterpret_cast<const BYTE *>(html.data()), UINT(html.size()));
             Com<ICoreWebView2WebResourceResponse> response;
             environment->CreateWebResourceResponse(body.get(), 200, L"OK", L"Content-Type: text/html; charset=utf-8", response.out());
             args->put_Response(response.get());
@@ -386,8 +459,8 @@ void startWebView() {
     const bool installed = SUCCEEDED(GetAvailableCoreWebView2BrowserVersionString(nullptr, &version.p)) && version.p;
     runtimeVersion = version.str();
     const auto unavailable = [] {
-        fail(L"This PC has no Microsoft WebView2 Runtime, which the viewer needs. Open its download page?",
-             L"뷰어에 필요한 Microsoft WebView2 Runtime이 이 PC에 없습니다. 다운로드 페이지를 열까요?", kRuntimeUrl);
+        if (targetUrl.empty()) fail(Str::NoRuntime, kRuntimeUrl);
+        else fail(Str::NoRuntimeBrowser, targetUrl);
     };
     if (!installed) { unavailable(); return; }
     const HRESULT hr = CreateCoreWebView2EnvironmentWithOptions(nullptr, data.c_str(), nullptr,
@@ -422,6 +495,7 @@ LRESULT CALLBACK windowProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WmToggled:
         suspendedUi = w != 0;
         post(L"{\"t\":\"release\"}");
+        notice(suspendedUi ? Str::NoticeOff : Str::NoticeOn);
         updateTitle();
         return 0;
     case WmReleaseAll:
@@ -447,10 +521,14 @@ LRESULT CALLBACK windowProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     }
     case WM_SYSCOMMAND:
         if ((w & 0xFFF0) == CmdInfo) { showInfo(); return 0; }
+        if ((w & 0xFFF0) == CmdBrowser) { openExternally(targetUrl); return 0; }
         break;
     case WM_TIMER:
         if (w == TimerProbe) { writeReport(L"{\"error\":\"timeout\"}"); DestroyWindow(h); }
         return 0;
+    case WM_CLOSE:
+        if (probeFile.empty()) saveWindow();
+        break;
     case WM_DESTROY:
         hookWanted = false;
         WTSUnRegisterSessionNotification(h);
@@ -477,7 +555,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     }
     LocalFree(argv);
     if (badAddress) {
-        MessageBoxW(nullptr, tr(L"This device address is not valid.", L"기기 주소가 올바르지 않습니다."), L"PeerSeat Viewer", MB_ICONWARNING);
+        MessageBoxW(nullptr, tr(Str::BadAddress), L"PeerSeat Viewer", MB_ICONWARNING);
         return 2;
     }
     if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) return 1;
@@ -495,7 +573,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     if (!window) return 1;
     WTSRegisterSessionNotification(window, NOTIFY_FOR_THIS_SESSION);
     AppendMenuW(GetSystemMenu(window, FALSE), MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(GetSystemMenu(window, FALSE), MF_STRING, CmdInfo, tr(L"Viewer information", L"뷰어 정보"));
+    AppendMenuW(GetSystemMenu(window, FALSE), MF_STRING, CmdBrowser, tr(Str::OpenInBrowser));
+    AppendMenuW(GetSystemMenu(window, FALSE), MF_STRING, CmdInfo, tr(Str::Info));
 
     HANDLE ready = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     std::thread keys(hookLoop, ready);
@@ -503,7 +582,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     WaitForSingleObject(ready, INFINITE);
     CloseHandle(ready);
 
-    if (probeFile.empty()) ShowWindow(window, show);
+    if (probeFile.empty()) showWindow(show);
     else {
         // Off screen and never focused, but shown: a hidden page is throttled to one frame a second.
         SetWindowLongPtrW(window, GWL_EXSTYLE, WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);

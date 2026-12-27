@@ -65,7 +65,7 @@ $stage=Join-Path ([System.IO.Path]::GetTempPath()) ("PeerSeat-stage-" + [System.
 $bundle=Join-Path $stage 'PeerSeat'
 New-Item -ItemType Directory -Force $bundle | Out-Null
 try {
-    $required=@('PeerSeat.exe','peerseat.com')
+    $required=@('PeerSeat.exe','PeerSeat.Viewer.exe','peerseat.com')
     foreach($name in $required){
         $src=Join-Path $out $name
         if(!(Test-Path -LiteralPath $src)){ throw "Missing required release file: $src" }

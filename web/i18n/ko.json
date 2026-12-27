@@ -102,6 +102,8 @@
   "panel.on": "켜기",
   "panel.sendCad": "Ctrl+Alt+Del 보내기",
   "sas.requiresUnlock": "Ctrl+Alt+Del을 보내려면 Windows PeerSeat 앱에서 원격 잠금 해제를 활성화하세요.",
+  "panel.lockHost": "원격 PC 잠그기",
+  "lock.requiresUnlock": "먼저 Windows PeerSeat 앱에서 원격 잠금 해제를 활성화하세요. 꺼져 있으면 여기에서 PC 잠금을 풀 수 없습니다.",
   "panel.advanced": "고급 및 진단",
   "panel.hdr": "HDR",
   "panel.swapCtrlCmd": "Ctrl / Cmd 바꾸기",

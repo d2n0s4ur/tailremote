@@ -291,7 +291,7 @@ export function initSession({
             return;
           }
           if (msg.type === 'sas-result') {
-            if (msg.ok === false) getTransfer?.()?.showToast(t('sas.requiresUnlock'), 5000);
+            if (msg.ok === false) getTransfer?.()?.showToast(t(msg.lock ? 'lock.requiresUnlock' : 'sas.requiresUnlock'), 5000);
             return;
           }
           if (msg.type === 'cursor-embedded') {
